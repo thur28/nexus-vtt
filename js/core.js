@@ -8,7 +8,8 @@ const PLAYER_ROLL_BRIDGE_KEY = 'nexus_assimilacao_player_roll_v1';
 const PLAYER_ITEM_BRIDGE_KEY = 'nexus_assimilacao_player_item_v1';
 const ROOM_ID_KEY = 'nexus_assimilacao_room_id';
 
-const FIREBASE_DB_URL = 'https://rpg-test-9fb27-default-rtdb.firebaseio.com/';
+const SUPABASE_URL = 'https://yoxgtbbnudmotwxowijd.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_v_GgIhCrQKM_xkwFkKbX9w_M3mqQwjn';
 
 function renderFeedEntry(message) {
   const feed = document.getElementById('rollFeed');
@@ -81,7 +82,7 @@ const roomSession = {
   connect(roomId) {
     this.roomId = String(roomId || 'mesa-01').trim() || 'mesa-01';
     const statusEl = document.getElementById('roomStatusText');
-    if (statusEl) statusEl.textContent = `Sala "${this.roomId}" ativa (Firebase Online)`;
+    if (statusEl) statusEl.textContent = `Sala "${this.roomId}" ativa`;
 
     try {
       localStorage.setItem(ROOM_ID_KEY, this.roomId);
@@ -167,7 +168,7 @@ const roomSession = {
     clearTimeout(this.mesaPushTimer);
     this.mesaPushTimer = setTimeout(() => {
       this.pushMesaContribution();
-    }, 350);
+    }, 250);
   },
 
   pushMesaContribution() {
@@ -198,11 +199,27 @@ const roomSession = {
       const raw = localStorage.getItem(GM_SYNC_KEY);
       if (raw) current = JSON.parse(raw) || {};
 
+      const incomingMaps = Array.isArray(external.mesaMaps) ? external.mesaMaps : [];
+      const currentMaps = Array.isArray(current.mesaMaps) ? current.mesaMaps : [];
+      const mergedMaps = incomingMaps.map((m, i) => ({
+        ...(currentMaps[i] || {}),
+        ...m,
+        src: m.src || currentMaps.find(cm => cm.uid === m.uid || cm.mediaId === m.mediaId)?.src || ''
+      }));
+
+      const incomingTokens = Array.isArray(external.tokens) ? external.tokens : [];
+      const currentTokens = Array.isArray(current.tokens) ? current.tokens : [];
+      const mergedTokens = incomingTokens.map(t => ({
+        ...(currentTokens.find(ct => ct.id === t.id) || {}),
+        ...t,
+        src: t.src || currentTokens.find(ct => ct.id === t.id)?.src || ''
+      }));
+
       merged = {
         ...current,
         activeMapId: external.activeMapId ?? current.activeMapId ?? '',
-        mesaMaps: Array.isArray(external.mesaMaps) ? external.mesaMaps : (current.mesaMaps || []),
-        tokens: Array.isArray(external.tokens) ? external.tokens : (current.tokens || []),
+        mesaMaps: mergedMaps.length ? mergedMaps : currentMaps,
+        tokens: mergedTokens,
         drawings: Array.isArray(external.drawings) ? external.drawings : (current.drawings || []),
         secretRooms: Array.isArray(external.secretRooms) ? external.secretRooms : (current.secretRooms || []),
         coverShapes: Array.isArray(external.coverShapes) ? external.coverShapes : (current.coverShapes || [])
@@ -226,7 +243,8 @@ async function bootstrapApp() {
 
   const savedRoom = localStorage.getItem(ROOM_ID_KEY) || 'mesa-01';
   const bridge = createFirebaseRoomBridge({
-    dbUrl: FIREBASE_DB_URL,
+    supabaseUrl: SUPABASE_URL,
+    supabaseKey: SUPABASE_KEY,
     roomId: savedRoom,
     clientId: AssimilacaoModule.state?.playerId || ''
   });

@@ -7,7 +7,8 @@ const PLAYER_ROLL_BRIDGE_KEY = 'nexus_assimilacao_player_roll_v1';
 const PLAYER_ITEM_BRIDGE_KEY = 'nexus_assimilacao_player_item_v1';
 const ROOM_ID_KEY = 'nexus_assimilacao_room_id';
 
-const FIREBASE_DB_URL = 'https://rpg-test-9fb27-default-rtdb.firebaseio.com/';
+const SUPABASE_URL = 'https://yoxgtbbnudmotwxowijd.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_v_GgIhCrQKM_xkwFkKbX9w_M3mqQwjn';
 
 const defaultState = {
   roomId: 'mesa-01',
@@ -91,7 +92,8 @@ export const MasterCore = {
   initOnline() {
     const roomId = this.state.roomId || 'mesa-01';
     const bridge = createFirebaseRoomBridge({
-      dbUrl: FIREBASE_DB_URL,
+      supabaseUrl: SUPABASE_URL,
+      supabaseKey: SUPABASE_KEY,
       roomId,
       clientId: this.gmClientId
     });
@@ -243,13 +245,23 @@ export const MasterCore = {
     if (external.roomId && this.state.roomId && external.roomId !== this.state.roomId) return;
 
     if (Array.isArray(external.tokens)) {
-      this.state.tokens = external.tokens;
+      const currentTokens = Array.isArray(this.state.tokens) ? this.state.tokens : [];
+      this.state.tokens = external.tokens.map(t => ({
+        ...(currentTokens.find(ct => ct.id === t.id) || {}),
+        ...t,
+        src: t.src || currentTokens.find(ct => ct.id === t.id)?.src || ''
+      }));
     }
     if (Array.isArray(external.drawings)) {
       this.state.drawings = external.drawings;
     }
     if (Array.isArray(external.mesaMaps)) {
-      this.state.mesaMaps = external.mesaMaps;
+      const currentMaps = Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : [];
+      this.state.mesaMaps = external.mesaMaps.map((m, i) => ({
+        ...(currentMaps[i] || {}),
+        ...m,
+        src: m.src || currentMaps.find(cm => cm.uid === m.uid || cm.mediaId === m.mediaId)?.src || ''
+      }));
     }
     try {
       localStorage.setItem(GM_UI_KEY, JSON.stringify(this.state));

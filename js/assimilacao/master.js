@@ -1392,6 +1392,8 @@ export function renderMasterView(core) {
   }
 
   const currentRoom = core.state.roomId || 'mesa-01';
+  const removedCount = Array.isArray(core.state.removedPlayerIds) ? core.state.removedPlayerIds.length : 0;
+
   playersPanel.innerHTML = `
     <div style="display:flex; gap:5px; align-items:center; margin-bottom:8px; padding-bottom:8px; border-bottom:1px solid #d5c5a8;">
       <label style="font-size:0.74rem; font-weight:700; color:#4a3b26; white-space:nowrap;">Sala:</label>
@@ -1407,24 +1409,38 @@ export function renderMasterView(core) {
 
     <div class="gm-panel-head" style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
       <h3 style="margin:0;">Jogadores (${core.state.players.length})</h3>
-      <button type="button" id="btnTogglePlayersPanel" class="gm-btn" style="padding:2px 7px; font-size:0.75rem;" title="${isCollapsed ? 'Expandir jogadores' : 'Recolher jogadores'}">
-        ${isCollapsed ? '▸' : '▾'}
-      </button>
+      <div style="display:flex; align-items:center; gap:4px;">
+        ${removedCount ? `<button type="button" id="btnRestoreRemovedPlayers" class="gm-btn" style="padding:2px 6px; font-size:0.68rem;" title="Restaurar jogadores removidos (${removedCount})">↺ (${removedCount})</button>` : ''}
+        <button type="button" id="btnTogglePlayersPanel" class="gm-btn" style="padding:2px 7px; font-size:0.75rem;" title="${isCollapsed ? 'Expandir jogadores' : 'Recolher jogadores'}">
+          ${isCollapsed ? '▸' : '▾'}
+        </button>
+      </div>
     </div>
     ${isCollapsed ? '' : `
       <table class="gm-table">
         <thead>
-          <tr><th>Nome</th><th>PV</th><th>Det.</th><th>Assim.</th></tr>
+          <tr><th>Nome</th><th>PV</th><th>Det.</th><th>Assim.</th><th></th></tr>
         </thead>
         <tbody>
-          ${core.state.players.map(p => `
+          ${core.state.players.length ? core.state.players.map(p => `
             <tr class="gm-row ${p.id === core.state.selectedPlayerId ? 'active' : ''}" data-pid="${p.id}">
               <td><strong>${p.name}</strong></td>
               <td>${p.hp}/${p.maxHp}</td>
               <td>${p.dp}</td>
               <td>${p.ap}</td>
+              <td style="text-align:right; width:26px;">
+                <button
+                  type="button"
+                  class="gm-btn gm-btn-red btn-remove-player"
+                  data-pid="${p.id}"
+                  title="Remover jogador da mesa"
+                  style="padding:1px 6px; font-size:0.72rem; line-height:1.2;"
+                >×</button>
+              </td>
             </tr>
-          `).join('')}
+          `).join('') : `
+            <tr><td colspan="5" class="gm-muted" style="text-align:center; padding:8px;">Nenhum jogador ativo na mesa.</td></tr>
+          `}
         </tbody>
       </table>
     `}
@@ -1445,6 +1461,10 @@ export function renderMasterView(core) {
     }
   });
 
+  playersPanel.querySelector('#btnRestoreRemovedPlayers')?.addEventListener('click', () => {
+    core.restoreRemovedPlayers();
+  });
+
   playersPanel.querySelector('#btnTogglePlayersPanel')?.addEventListener('click', () => {
     core.state.playersCollapsed = !core.state.playersCollapsed;
     core.save();
@@ -1453,6 +1473,18 @@ export function renderMasterView(core) {
 
   playersPanel.querySelectorAll('.gm-row').forEach(row => {
     row.addEventListener('click', () => core.selectPlayer(row.dataset.pid));
+  });
+
+  playersPanel.querySelectorAll('.btn-remove-player').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const pid = btn.dataset.pid;
+      const playerObj = (core.state.players || []).find(p => String(p.id) === String(pid));
+      const label = playerObj?.name || 'este jogador';
+      if (confirm(`Remover "${label}" da lista da mesa?`)) {
+        core.removePlayer(pid);
+      }
+    });
   });
 
   const totals = getSecretRollTotals(lastSecretRoll);

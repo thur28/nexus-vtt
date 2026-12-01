@@ -15,6 +15,7 @@ const defaultState = {
   activeInnerTab: '',
   selectedPlayerId: 'p1',
   playersCollapsed: false,
+  removedPlayerIds: [],
   players: [
     { id: 'p1', name: 'Infectado(a) 1', hp: 18, maxHp: 18, dp: 9, ap: 1, portrait: '', tokenColor: '#4cd964' }
   ],
@@ -60,6 +61,7 @@ export const MasterCore = {
           ...parsed,
           roomId: savedRoom || parsed.roomId || 'mesa-01',
           playersCollapsed: Boolean(parsed.playersCollapsed),
+          removedPlayerIds: Array.isArray(parsed.removedPlayerIds) ? parsed.removedPlayerIds : [],
           openTabs: Array.isArray(parsed.openTabs) ? parsed.openTabs : [],
           sentItems: Array.isArray(parsed.sentItems) ? parsed.sentItems : [],
           regions: Array.isArray(parsed.regions) ? parsed.regions : [],
@@ -151,6 +153,10 @@ export const MasterCore = {
     if (char.roomId && this.state.roomId && char.roomId !== this.state.roomId) return;
 
     const pid = String(char.playerId || 'p1');
+    if (Array.isArray(this.state.removedPlayerIds) && this.state.removedPlayerIds.includes(pid)) {
+      return;
+    }
+
     const charName = String(char.name || char.characterName || '').trim() || 'Infectado(a) 1';
     const inst = Array.isArray(char.instincts) ? char.instincts : [1, 1, 1, 1, 1, 1];
     const potencia = Number(inst[2]) || 1;
@@ -183,6 +189,39 @@ export const MasterCore = {
     if (!this.state.selectedPlayerId) {
       this.state.selectedPlayerId = local.id;
     }
+  },
+
+  removePlayer(playerId) {
+    if (!playerId) return;
+    const idStr = String(playerId);
+    const target = (this.state.players || []).find(p => String(p.id) === idStr);
+
+    this.state.players = (this.state.players || []).filter(p => String(p.id) !== idStr);
+
+    this.state.removedPlayerIds = Array.isArray(this.state.removedPlayerIds)
+      ? this.state.removedPlayerIds
+      : [];
+    if (!this.state.removedPlayerIds.includes(idStr)) {
+      this.state.removedPlayerIds.push(idStr);
+    }
+
+    if (String(this.state.selectedPlayerId) === idStr) {
+      this.state.selectedPlayerId = this.state.players[0]?.id || '';
+    }
+
+    this.save();
+    if (target?.name) {
+      this.addLog(`Jogador "${target.name}" removido da mesa.`);
+    }
+    renderMasterView(this);
+  },
+
+  restoreRemovedPlayers() {
+    this.state.removedPlayerIds = [];
+    this.save();
+    this.syncPlayerData();
+    this.addLog('Lista de jogadores removidos foi limpa.');
+    renderMasterView(this);
   },
 
   applyPlayerRoll(roll) {

@@ -14,12 +14,11 @@ const defaultState = {
   roomId: 'mesa-01',
   openTabs: [],
   activeInnerTab: '',
-  selectedPlayerId: 'p1',
+  selectedPlayerId: '',
   playersCollapsed: false,
   removedPlayerIds: [],
-  players: [
-    { id: 'p1', name: 'Infectado(a) 1', hp: 18, maxHp: 18, dp: 9, ap: 1, portrait: '', tokenColor: '#4cd964' }
-  ],
+  removedPlayerNames: [],
+  players: [],
   sentItems: [],
   regions: [],
   refuges: [],
@@ -43,6 +42,11 @@ const defaultState = {
   historyLogs: ['Sessão iniciada.']
 };
 
+function isDefaultBlankName(name) {
+  const clean = String(name || '').trim().toLowerCase();
+  return !clean || clean === 'infectado(a)' || clean === 'infectado(a) 1';
+}
+
 export const MasterCore = {
   state: structuredClone(defaultState),
   seconds: 0,
@@ -57,12 +61,17 @@ export const MasterCore = {
       const saved = localStorage.getItem(GM_UI_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
+        const rawPlayers = Array.isArray(parsed.players) ? parsed.players : [];
+        const cleanPlayers = rawPlayers.filter(p => !(p.id === 'p1' && isDefaultBlankName(p.name)));
+
         this.state = {
           ...structuredClone(defaultState),
           ...parsed,
           roomId: savedRoom || parsed.roomId || 'mesa-01',
           playersCollapsed: Boolean(parsed.playersCollapsed),
           removedPlayerIds: Array.isArray(parsed.removedPlayerIds) ? parsed.removedPlayerIds : [],
+          removedPlayerNames: Array.isArray(parsed.removedPlayerNames) ? parsed.removedPlayerNames : [],
+          players: cleanPlayers,
           openTabs: Array.isArray(parsed.openTabs) ? parsed.openTabs : [],
           sentItems: Array.isArray(parsed.sentItems) ? parsed.sentItems : [],
           regions: Array.isArray(parsed.regions) ? parsed.regions : [],
@@ -112,25 +121,56 @@ export const MasterCore = {
     this.save(true);
   },
 
+  isPlayerBlocked(playerId, playerName = '') {
+    const pid = String(playerId || '').trim();
+    const normName = String(playerName || '').trim().toLowerCase();
+    const blockedIds = Array.isArray(this.state.removedPlayerIds) ? this.state.removedPlayerIds : [];
+    const blockedNames = Array.isArray(this.state.removedPlayerNames) ? this.state.removedPlayerNames : [];
+
+    if (pid && blockedIds.includes(pid)) return true;
+    if (normName && blockedNames.includes(normName)) return true;
+    return false;
+  },
+
   attachOnlineBridge(bridge) {
     this.onlineBridge = bridge || null;
     if (!this.onlineBridge?.on) return;
 
     this.onlineBridge.on('player:sheet', (char) => {
+      if (this.isPlayerBlocked(char?.playerId, char?.name || char?.characterName)) {
+        this.onlineBridge?.publish?.('player:kicked', {
+          roomId: this.state.roomId || 'mesa-01',
+          targetPlayerId: String(char?.playerId || ''),
+          targetPlayerName: String(char?.name || char?.characterName || '')
+        });
+        return;
+      }
       this.applyPlayerSheetSnapshot(char);
       this.save(false);
       renderMasterView(this);
     });
 
     this.onlineBridge.on('player:roll', (roll) => {
+      if (this.isPlayerBlocked(roll?.playerId, roll?.player)) return;
       this.applyPlayerRoll(roll);
     });
 
     this.onlineBridge.on('mesa:update', (external) => {
+      if (external?.senderPlayerId && this.isPlayerBlocked(external.senderPlayerId, external.senderPlayerName)) {
+        return;
+      }
       this.applyExternalMesaUpdate(external);
     });
 
-    this.onlineBridge.on('room:hello', () => {
+    this.onlineBridge.on('room:hello', (hello) => {
+      if (this.isPlayerBlocked(hello?.playerId, hello?.playerName)) {
+        this.onlineBridge?.publish?.('player:kicked', {
+          roomId: this.state.roomId || 'mesa-01',
+          targetPlayerId: String(hello?.playerId || ''),
+          targetPlayerName: String(hello?.playerName || '')
+        });
+        return;
+      }
       this.broadcastMesaSnapshot('mesa:sync');
     });
   },
@@ -144,7 +184,9 @@ export const MasterCore = {
       tokens: Array.isArray(this.state.tokens) ? this.state.tokens : [],
       drawings: Array.isArray(this.state.drawings) ? this.state.drawings : [],
       secretRooms: Array.isArray(this.state.secretRooms) ? this.state.secretRooms : [],
-      coverShapes: Array.isArray(this.state.coverShapes) ? this.state.coverShapes : []
+      coverShapes: Array.isArray(this.state.coverShapes) ? this.state.coverShapes : [],
+      kickedPlayerIds: Array.isArray(this.state.removedPlayerIds) ? this.state.removedPlayerIds : [],
+      kickedPlayerNames: Array.isArray(this.state.removedPlayerNames) ? this.state.removedPlayerNames : []
     });
   },
 
@@ -152,12 +194,12 @@ export const MasterCore = {
     if (!char || typeof char !== 'object') return;
     if (char.roomId && this.state.roomId && char.roomId !== this.state.roomId) return;
 
-    const pid = String(char.playerId || 'p1');
-    if (Array.isArray(this.state.removedPlayerIds) && this.state.removedPlayerIds.includes(pid)) {
-      return;
-    }
+    const pid = String(char.playerId || '').trim();
+    const rawName = String(char.name || char.characterName || '').trim();
 
-    const charName = String(char.name || char.characterName || '').trim() || 'Infectado(a) 1';
+    if (!pid || isDefaultBlankName(rawName)) return;
+    if (this.isPlayerBlocked(pid, rawName)) return;
+
     const inst = Array.isArray(char.instincts) ? char.instincts : [1, 1, 1, 1, 1, 1];
     const potencia = Number(inst[2]) || 1;
     const resolucao = Number(inst[4]) || 1;
@@ -170,13 +212,16 @@ export const MasterCore = {
     const ap = Number(char.assimilationPoints ?? (10 - (Number(char.determinationLevel) || 9)));
     const playerColor = char.tokenColor || char.color || '#4cd964';
 
-    let local = this.state.players.find(p => p.id === pid || p.id === 'p1');
+    let local = this.state.players.find(
+      p => p.id === pid || p.name.trim().toLowerCase() === rawName.toLowerCase()
+    );
+
     if (!local) {
-      local = { id: pid, name: charName, hp: currentHp, maxHp, dp, ap, portrait: '', tokenColor: playerColor };
+      local = { id: pid, name: rawName, hp: currentHp, maxHp, dp, ap, portrait: '', tokenColor: playerColor };
       this.state.players.unshift(local);
     } else {
       local.id = pid;
-      local.name = charName;
+      local.name = rawName;
       local.hp = currentHp;
       local.maxHp = maxHp;
       local.dp = dp;
@@ -193,6 +238,8 @@ export const MasterCore = {
     if (!playerId) return;
     const idStr = String(playerId);
     const target = (this.state.players || []).find(p => String(p.id) === idStr);
+    const targetName = String(target?.name || '').trim();
+    const normName = targetName.toLowerCase();
 
     this.state.players = (this.state.players || []).filter(p => String(p.id) !== idStr);
 
@@ -203,20 +250,37 @@ export const MasterCore = {
       this.state.removedPlayerIds.push(idStr);
     }
 
+    this.state.removedPlayerNames = Array.isArray(this.state.removedPlayerNames)
+      ? this.state.removedPlayerNames
+      : [];
+    if (normName && !isDefaultBlankName(normName) && !this.state.removedPlayerNames.includes(normName)) {
+      this.state.removedPlayerNames.push(normName);
+    }
+
+    this.state.tokens = (this.state.tokens || []).filter(t => String(t.ownerId) !== idStr);
+    this.state.drawings = (this.state.drawings || []).filter(d => String(d.ownerId) !== idStr);
+
     if (String(this.state.selectedPlayerId) === idStr) {
       this.state.selectedPlayerId = this.state.players[0]?.id || '';
     }
 
-    this.save(false);
-    if (target?.name) {
-      this.addLog(`Jogador "${target.name}" removido da mesa.`, {}, false);
+    this.onlineBridge?.publish?.('player:kicked', {
+      roomId: this.state.roomId || 'mesa-01',
+      targetPlayerId: idStr,
+      targetPlayerName: targetName
+    });
+
+    this.save(true);
+    if (targetName) {
+      this.addLog(`Jogador "${targetName}" removido e desconectado da mesa.`, {}, false);
     }
     renderMasterView(this);
   },
 
   restoreRemovedPlayers() {
     this.state.removedPlayerIds = [];
-    this.save(false);
+    this.state.removedPlayerNames = [];
+    this.save(true);
     this.syncPlayerData();
     this.addLog('Lista de jogadores removidos foi limpa.', {}, false);
     renderMasterView(this);
@@ -225,6 +289,7 @@ export const MasterCore = {
   applyPlayerRoll(roll) {
     if (!roll || typeof roll !== 'object') return;
     if (roll.roomId && this.state.roomId && roll.roomId !== this.state.roomId) return;
+    if (this.isPlayerBlocked(roll.playerId, roll.player)) return;
 
     const key = roll.rollId || `${roll.player || ''}-${roll.testLabel || ''}-${roll.sentAt || ''}`;
     if (key && this._seenRollKeys.has(key)) return;
@@ -246,14 +311,16 @@ export const MasterCore = {
 
     if (Array.isArray(external.tokens)) {
       const currentTokens = Array.isArray(this.state.tokens) ? this.state.tokens : [];
-      this.state.tokens = external.tokens.map(t => ({
-        ...(currentTokens.find(ct => ct.id === t.id) || {}),
-        ...t,
-        src: t.src || currentTokens.find(ct => ct.id === t.id)?.src || ''
-      }));
+      this.state.tokens = external.tokens
+        .filter(t => !this.isPlayerBlocked(t.ownerId, t.ownerName))
+        .map(t => ({
+          ...(currentTokens.find(ct => ct.id === t.id) || {}),
+          ...t,
+          src: t.src || currentTokens.find(ct => ct.id === t.id)?.src || ''
+        }));
     }
     if (Array.isArray(external.drawings)) {
-      this.state.drawings = external.drawings;
+      this.state.drawings = external.drawings.filter(d => !this.isPlayerBlocked(d.ownerId, ''));
     }
     if (Array.isArray(external.mesaMaps)) {
       const currentMaps = Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : [];
@@ -476,7 +543,7 @@ export const MasterCore = {
     const index = this.state.tokens.length;
     const tok = {
       id: `tok-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-      ownerId: kind === 'ally' ? (selectedPlayer?.id || 'p1') : 'gm',
+      ownerId: kind === 'ally' ? (selectedPlayer?.id || 'gm') : 'gm',
       title: item.title,
       src: item.src,
       kind,

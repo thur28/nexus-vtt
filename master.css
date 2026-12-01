@@ -1,0 +1,572 @@
+.gm-body {
+  margin: 0;
+  background: #141210;
+  color: #efe6d5;
+  font-family: 'Inter', sans-serif;
+}
+
+.gm-btn {
+  border: 1px solid #8c6e42;
+  background: #2b2319;
+  color: #f4e8d2;
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.gm-btn:hover {
+  background: #3a2f21;
+  border-color: #d8af66;
+}
+
+.gm-btn-gold {
+  background: #94651e;
+  border-color: #e2b66c;
+  color: #fff9ee;
+}
+
+.gm-btn-gold:hover {
+  background: #ad7725;
+}
+
+.gm-btn-red {
+  background: #531e18;
+  border-color: #a63e32;
+  color: #ffe0dc;
+}
+
+.gm-btn-red:hover {
+  background: #6c271f;
+}
+
+.gm-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 18px;
+  background: #1d1915;
+  border-bottom: 1px solid #493c2b;
+}
+
+.gm-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gm-emblem {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  border: 1px solid #c99f55;
+  display: grid;
+  place-items: center;
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  color: #ebd094;
+  background: #2b2319;
+}
+
+.gm-title {
+  font-family: 'Cinzel', serif;
+  font-weight: 700;
+  font-size: 1.05rem;
+  display: block;
+}
+
+.gm-sub {
+  color: #b7a68a;
+  font-size: 0.78rem;
+}
+
+.gm-session-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.gm-timer-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #12100e;
+  border: 1px solid #493c2b;
+  font-family: monospace;
+  font-size: 0.9rem;
+}
+
+.gm-shell {
+  display: grid;
+  grid-template-columns: 195px 1fr 310px;
+  min-height: calc(100vh - 58px);
+}
+
+.gm-sidebar {
+  background: #191512;
+  border-right: 1px solid #3a2f22;
+  padding: 12px;
+}
+
+.gm-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gm-nav-btn {
+  text-align: left;
+  padding: 9px 12px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #d6c7ad;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gm-nav-btn:hover {
+  background: #251f19;
+}
+
+.gm-nav-btn.active {
+  background: #2f2519;
+  border-color: #c69c53;
+  color: #f3d59b;
+}
+
+.gm-center {
+  position: relative;
+  padding: 16px;
+}
+
+.gm-card {
+  background: #f4ecdc;
+  color: #231d16;
+  border: 1px solid #b9a482;
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.gm-card h2,
+.gm-card h3 {
+  margin-top: 0;
+  font-family: 'Cinzel', serif;
+  color: #2b1f14;
+}
+
+.gm-right {
+  background: #191512;
+  border-left: 1px solid #3a2f22;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gm-panel {
+  background: #f4ecdc;
+  color: #231d16;
+  border: 1px solid #b9a482;
+  border-radius: 8px;
+  padding: 11px;
+}
+
+.gm-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.gm-panel-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-family: 'Cinzel', serif;
+}
+
+.gm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.gm-table th,
+.gm-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid #d5c5a8;
+  text-align: left;
+}
+
+.gm-row {
+  cursor: pointer;
+}
+
+.gm-row:hover,
+.gm-row.active {
+  background: #e5d5b8;
+}
+
+.gm-muted {
+  color: #695946;
+  font-size: 0.82rem;
+}
+
+/* Janela / Aba interna flutuante por cima da Mesa */
+.gm-inner-window {
+  position: absolute;
+  inset: 16px;
+  z-index: 20;
+  background: #f4ecdc;
+  color: #231d16;
+  border: 2px solid #9c7b49;
+  border-radius: 10px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.gm-inner-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: #241e18;
+  border-bottom: 1px solid #6a5333;
+}
+
+.gm-inner-tabs-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gm-inner-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #59462c;
+  background: #191511;
+  color: #d6c7ad;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gm-inner-tab.active {
+  background: #f4ecdc;
+  color: #231d16;
+  border-color: #d8af66;
+}
+
+.gm-inner-tab-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0 2px;
+  opacity: 0.75;
+}
+
+.gm-inner-tab-close:hover {
+  opacity: 1;
+  color: #b53427;
+}
+
+.gm-inner-body {
+  padding: 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+/* Tabuleiro / VTT escuro no centro */
+.gm-vtt-board {
+  position: relative;
+  height: calc(100vh - 96px);
+  min-height: 460px;
+  border-radius: 10px;
+  border: 1px solid #3c3226;
+  background: #0f0d0b;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.gm-vtt-toolbar {
+  position: relative;
+  z-index: 12;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(24, 20, 16, 0.92);
+  border-bottom: 1px solid #3a2f22;
+  backdrop-filter: blur(6px);
+}
+
+.gm-vtt-toolbar input,
+.gm-vtt-toolbar select {
+  background: #14110e;
+  color: #efe6d5;
+  border: 1px solid #59472e;
+  border-radius: 5px;
+  padding: 5px 8px;
+  font-size: 0.8rem;
+  font-family: inherit;
+}
+
+.gm-vtt-toolbar label {
+  color: #dfd0b6;
+  font-size: 0.8rem;
+}
+
+.gm-viewport-stage {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  background:
+    radial-gradient(circle at center, rgba(255, 214, 140, 0.04), transparent 70%),
+    #0c0a09;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.gm-viewport-stage.panning {
+  cursor: grabbing;
+}
+
+.gm-camera-layer {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform-origin: center center;
+  will-change: transform;
+}
+
+.gm-camera-map {
+  display: block;
+  max-width: none;
+  max-height: none;
+  border-radius: 2px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
+
+.gm-camera-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
+
+/* Tokens de imagem com aura dinâmica por cor (sem caixa ou borda) */
+.gm-map-token {
+  position: absolute;
+  width: 48px;
+  height: 48px;
+  margin-left: -24px;
+  margin-top: -24px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+  cursor: pointer;
+  overflow: visible;
+  transform-origin: center center;
+  --token-glow: #4cd964;
+}
+
+.gm-map-token-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  filter:
+    drop-shadow(0 0 6px var(--token-glow))
+    drop-shadow(0 0 14px color-mix(in srgb, var(--token-glow) 55%, transparent))
+    drop-shadow(0 4px 8px rgba(0, 0, 0, 0.82));
+  transition: filter 0.14s ease;
+}
+
+.gm-map-token.selected .gm-map-token-img {
+  filter:
+    drop-shadow(0 0 9px #fff6d1)
+    drop-shadow(0 0 18px var(--token-glow))
+    drop-shadow(0 5px 12px rgba(0, 0, 0, 0.9));
+  z-index: 6;
+}
+
+.gm-selection-box {
+  position: absolute;
+  border: 1.5px dashed #ffe082;
+  background: rgba(255, 224, 130, 0.14);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.gm-camera-hud {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 15;
+  background: rgba(18, 15, 12, 0.84);
+  color: #d6c7ad;
+  border: 1px solid #493c2b;
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 0.74rem;
+  pointer-events: none;
+}
+
+.gm-vtt-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #a8987e;
+  font-size: 0.88rem;
+  text-align: center;
+  padding: 20px;
+}
+
+/* Grid & cartões auxiliares (Refúgios, NPCs, Mídia) */
+.gm-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.gm-subcard {
+  background: #fffdf8;
+  border: 1px solid #d5c5a8;
+  border-radius: 7px;
+  padding: 12px;
+}
+
+.gm-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  align-items: center;
+}
+
+.gm-form-row input,
+.gm-form-row select,
+.gm-form-row textarea {
+  padding: 6px 8px;
+  border-radius: 5px;
+  border: 1px solid #9c8665;
+  background: #fffdf9;
+  color: #1f1913;
+  font-family: inherit;
+  font-size: 0.84rem;
+}
+
+.gm-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.gm-media-item {
+  background: #fffdf8;
+  border: 1px solid #d5c5a8;
+  border-radius: 7px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gm-media-thumb {
+  width: 100%;
+  height: 110px;
+  object-fit: cover;
+  border-radius: 5px;
+  background: #1b1713;
+}
+
+@media (max-width: 980px) {
+  .gm-shell {
+    grid-template-columns: 1fr;
+  }
+  .gm-sidebar,
+  .gm-right {
+    border: none;
+  }
+  /* Rolagem Secreta: ícones SVG e totais dentro do painel lateral */
+.btn-sec-die .die-svg,
+.btn-sec-die svg,
+#secRollResultBox .die-svg,
+#secRollResultBox svg {
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  min-height: 14px;
+  display: inline-block;
+  vertical-align: middle;
+  fill: currentColor;
+}
+
+#secRollResultBox .sym-A,
+.btn-sec-die .sym-A {
+  color: #8c2318;
+  display: inline-flex;
+  align-items: center;
+}
+
+#secRollResultBox .sym-B,
+.btn-sec-die .sym-B {
+  color: #1d4e5f;
+  display: inline-flex;
+  align-items: center;
+}
+
+#secRollResultBox .sym-C,
+.btn-sec-die .sym-C {
+  color: #2b2118;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Ajuste de altura para imagens enviadas na aba Jogadores */
+.gm-subcard .gm-media-thumb {
+  max-height: 150px;
+}
+/* Adicione no seu CSS ou direto no style de #mesaToolPopover */
+#mesaToolPopover {
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-behavior: smooth;
+}
+}

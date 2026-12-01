@@ -11,6 +11,8 @@
     { "name": "Pacote Sobrevivente", "items": ["Corda (15m)", "Faca", "Machado", "Pederneira", "Saco de dormir"] }
   ],
   "equipamentos": [
+    { "name": "Água", "scarcity": 1, "slots": 1, "desc": "Recurso essencial de hidratação e sobrevivência; a falta semanal em consumo ativa Crise." },
+    { "name": "Comida", "scarcity": 1, "slots": 1, "desc": "Recurso essencial de alimentação e sustento; a falta semanal em consumo ativa Crise." },
     { "name": "Pedaço de pau / Pedra / Osso", "scarcity": 0, "slots": 1, "desc": "Item abundante improvisado." },
     { "name": "Amuleto", "scarcity": 1, "slots": 0, "desc": "Objeto pessoal pequeno." },
     { "name": "Faca", "scarcity": 1, "slots": 1, "desc": "Arma branca corriqueira e ferramenta de corte." },

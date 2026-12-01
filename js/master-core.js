@@ -1,0 +1,565 @@
+import { renderMasterView } from './assimilacao/master.js';
+import { createFirebaseRoomBridge } from './firebase-bridge.js';
+
+const GM_UI_KEY = 'nexus_assimilacao_gm_base_v1';
+const PLAYER_STORAGE_KEY = 'nexus_assimilacao_v1';
+const PLAYER_ROLL_BRIDGE_KEY = 'nexus_assimilacao_player_roll_v1';
+const PLAYER_ITEM_BRIDGE_KEY = 'nexus_assimilacao_player_item_v1';
+const ROOM_ID_KEY = 'nexus_assimilacao_room_id';
+
+const FIREBASE_DB_URL = 'https://rpg-test-9fb27-default-rtdb.firebaseio.com/';
+
+const defaultState = {
+  roomId: 'mesa-01',
+  openTabs: [],
+  activeInnerTab: '',
+  selectedPlayerId: 'p1',
+  playersCollapsed: false,
+  players: [
+    { id: 'p1', name: 'Infectado(a) 1', hp: 18, maxHp: 18, dp: 9, ap: 1, portrait: '', tokenColor: '#4cd964' }
+  ],
+  sentItems: [],
+  regions: [],
+  refuges: [],
+  npcs: [],
+  threats: [],
+  scratchpad: '',
+  notes: [],
+  media: [],
+  activeMapId: '',
+  mesaMaps: [],
+  mapZoom: 100,
+  panX: 0,
+  panY: 0,
+  showGrid: true,
+  selectedTokenIds: [],
+  tokens: [],
+  drawings: [],
+  secretRooms: [],
+  coverShapes: [],
+  logs: [],
+  historyLogs: ['Sessão iniciada.']
+};
+
+export const MasterCore = {
+  state: structuredClone(defaultState),
+  seconds: 0,
+  running: true,
+  onlineBridge: null,
+  gmClientId: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+
+  init() {
+    try {
+      const savedRoom = localStorage.getItem(ROOM_ID_KEY);
+      const saved = localStorage.getItem(GM_UI_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        this.state = {
+          ...structuredClone(defaultState),
+          ...parsed,
+          roomId: savedRoom || parsed.roomId || 'mesa-01',
+          playersCollapsed: Boolean(parsed.playersCollapsed),
+          openTabs: Array.isArray(parsed.openTabs) ? parsed.openTabs : [],
+          sentItems: Array.isArray(parsed.sentItems) ? parsed.sentItems : [],
+          regions: Array.isArray(parsed.regions) ? parsed.regions : [],
+          refuges: Array.isArray(parsed.refuges) ? parsed.refuges : [],
+          npcs: Array.isArray(parsed.npcs) ? parsed.npcs : [],
+          threats: Array.isArray(parsed.threats) ? parsed.threats : [],
+          scratchpad: typeof parsed.scratchpad === 'string' ? parsed.scratchpad : '',
+          notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+          media: Array.isArray(parsed.media) ? parsed.media : [],
+          mesaMaps: Array.isArray(parsed.mesaMaps) ? parsed.mesaMaps : [],
+          selectedTokenIds: Array.isArray(parsed.selectedTokenIds) ? parsed.selectedTokenIds : [],
+          tokens: Array.isArray(parsed.tokens) ? parsed.tokens : [],
+          drawings: Array.isArray(parsed.drawings) ? parsed.drawings : [],
+          secretRooms: Array.isArray(parsed.secretRooms) ? parsed.secretRooms : [],
+          coverShapes: Array.isArray(parsed.coverShapes) ? parsed.coverShapes : [],
+          logs: Array.isArray(parsed.logs) ? parsed.logs : [],
+          historyLogs: Array.isArray(parsed.historyLogs)
+            ? parsed.historyLogs
+            : (Array.isArray(parsed.logs) ? [...parsed.logs] : ['Sessão iniciada.'])
+        };
+      }
+    } catch (_) {}
+    this.syncPlayerData();
+    this.save(true);
+  },
+
+  initOnline() {
+    const roomId = this.state.roomId || 'mesa-01';
+    const bridge = createFirebaseRoomBridge({
+      dbUrl: FIREBASE_DB_URL,
+      roomId,
+      clientId: this.gmClientId
+    });
+    this.attachOnlineBridge(bridge);
+    this.broadcastMesaSnapshot('mesa:sync');
+  },
+
+  setRoomId(nextRoomId) {
+    const clean = String(nextRoomId || 'mesa-01').trim() || 'mesa-01';
+    this.state.roomId = clean;
+    try {
+      localStorage.setItem(ROOM_ID_KEY, clean);
+    } catch (_) {}
+    if (this.onlineBridge?.setRoom) {
+      this.onlineBridge.setRoom(clean);
+    }
+    this.save(true);
+    this.broadcastMesaSnapshot('mesa:sync');
+  },
+
+  attachOnlineBridge(bridge) {
+    this.onlineBridge = bridge || null;
+    if (!this.onlineBridge?.on) return;
+
+    this.onlineBridge.on('player:sheet', (char) => {
+      this.applyPlayerSheetSnapshot(char);
+      this.save(false);
+      renderMasterView(this);
+    });
+
+    this.onlineBridge.on('player:roll', (roll) => {
+      this.applyPlayerRoll(roll);
+    });
+
+    this.onlineBridge.on('mesa:update', (external) => {
+      this.applyExternalMesaUpdate(external);
+    });
+
+    this.onlineBridge.on('room:hello', () => {
+      this.broadcastMesaSnapshot('mesa:sync');
+    });
+  },
+
+  broadcastMesaSnapshot(eventName = 'mesa:update') {
+    if (!this.onlineBridge?.publish) return;
+    this.onlineBridge.publish(eventName, {
+      roomId: this.state.roomId || 'mesa-01',
+      activeMapId: this.state.activeMapId || '',
+      mesaMaps: Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : [],
+      tokens: Array.isArray(this.state.tokens) ? this.state.tokens : [],
+      drawings: Array.isArray(this.state.drawings) ? this.state.drawings : [],
+      secretRooms: Array.isArray(this.state.secretRooms) ? this.state.secretRooms : [],
+      coverShapes: Array.isArray(this.state.coverShapes) ? this.state.coverShapes : []
+    });
+  },
+
+  applyPlayerSheetSnapshot(char) {
+    if (!char || typeof char !== 'object') return;
+    if (char.roomId && this.state.roomId && char.roomId !== this.state.roomId) return;
+
+    const pid = String(char.playerId || 'p1');
+    const charName = String(char.name || char.characterName || '').trim() || 'Infectado(a) 1';
+    const inst = Array.isArray(char.instincts) ? char.instincts : [1, 1, 1, 1, 1, 1];
+    const potencia = Number(inst[2]) || 1;
+    const resolucao = Number(inst[4]) || 1;
+    const hpPerLvl = 1 + potencia + resolucao;
+    const maxHp = hpPerLvl * 6;
+    const damageTaken = Math.min(maxHp, Math.max(0, Number(char.damageTaken) || 0));
+    const currentHp = Math.max(0, maxHp - damageTaken);
+
+    const dp = Number(char.determinationPoints ?? char.determinationLevel ?? 9);
+    const ap = Number(char.assimilationPoints ?? (10 - (Number(char.determinationLevel) || 9)));
+    const portrait = char.avatar || char.portrait || char.image || char.savedTokens?.[0]?.src || '';
+    const playerColor = char.tokenColor || char.color || '#4cd964';
+
+    let local = this.state.players.find(p => p.id === pid || p.id === 'p1');
+    if (!local) {
+      local = { id: pid, name: charName, hp: currentHp, maxHp, dp, ap, portrait, tokenColor: playerColor };
+      this.state.players.unshift(local);
+    } else {
+      local.id = pid;
+      local.name = charName;
+      local.hp = currentHp;
+      local.maxHp = maxHp;
+      local.dp = dp;
+      local.ap = ap;
+      if (portrait) local.portrait = portrait;
+      if (playerColor) local.tokenColor = playerColor;
+    }
+
+    if (!this.state.selectedPlayerId) {
+      this.state.selectedPlayerId = local.id;
+    }
+  },
+
+  applyPlayerRoll(roll) {
+    if (!roll || typeof roll !== 'object') return;
+    if (roll.roomId && this.state.roomId && roll.roomId !== this.state.roomId) return;
+
+    const a = roll?.totals?.A ?? 0;
+    const b = roll?.totals?.B ?? 0;
+    const c = roll?.totals?.C ?? 0;
+    const player = roll.player || 'Jogador';
+    const testLabel = roll.testLabel || 'Teste';
+
+    this.addLog(`${player} rolou ${testLabel}: ${a} Suc, ${b} Adap, ${c} Press.`, { toTableFeed: true }, false);
+    renderMasterView(this);
+  },
+
+  applyExternalMesaUpdate(external) {
+    if (!external || typeof external !== 'object') return;
+    if (external.roomId && this.state.roomId && external.roomId !== this.state.roomId) return;
+
+    if (Array.isArray(external.tokens)) {
+      this.state.tokens = external.tokens;
+    }
+    if (Array.isArray(external.drawings)) {
+      this.state.drawings = external.drawings;
+    }
+    if (Array.isArray(external.mesaMaps)) {
+      this.state.mesaMaps = external.mesaMaps;
+    }
+    try {
+      localStorage.setItem(GM_UI_KEY, JSON.stringify(this.state));
+    } catch (_) {}
+    renderMasterView(this);
+  },
+
+  syncPlayerData() {
+    try {
+      const raw = localStorage.getItem(PLAYER_STORAGE_KEY);
+      if (!raw) return;
+      const char = JSON.parse(raw);
+      this.applyPlayerSheetSnapshot(char);
+    } catch (_) {}
+  },
+
+  save(publishOnline = true) {
+    try {
+      let existing = {};
+      const raw = localStorage.getItem(GM_UI_KEY);
+      if (raw) existing = JSON.parse(raw) || {};
+
+      const merged = {
+        ...existing,
+        ...this.state,
+        tokens: Array.isArray(this.state.tokens) ? this.state.tokens : (existing.tokens || []),
+        drawings: Array.isArray(this.state.drawings) ? this.state.drawings : (existing.drawings || []),
+        mesaMaps: Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : (existing.mesaMaps || [])
+      };
+
+      localStorage.setItem(GM_UI_KEY, JSON.stringify(merged));
+      if (this.state.roomId) {
+        localStorage.setItem(ROOM_ID_KEY, this.state.roomId);
+      }
+
+      if (publishOnline) {
+        this.broadcastMesaSnapshot('mesa:update');
+      }
+    } catch (_) {}
+  },
+
+  sendItemToPlayer(itemData, targetPlayerId = '') {
+    const targetId = targetPlayerId || this.state.selectedPlayerId || '';
+    const targetPlayer = (this.state.players || []).find(p => p.id === targetId) || null;
+
+    const normalizedItem = typeof itemData === 'string'
+      ? {
+          id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          name: itemData,
+          desc: 'Enviado pelo Mestre',
+          equipped: false
+        }
+      : {
+          ...itemData,
+          id: itemData?.id || `item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          name: itemData?.name || itemData?.title || 'Item',
+          desc: itemData?.desc || itemData?.description || 'Enviado pelo Mestre',
+          equipped: Boolean(itemData?.equipped)
+        };
+
+    const dispatchRecord = {
+      id: `gm-item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      roomId: this.state.roomId || 'mesa-01',
+      targetPlayerId: targetPlayer?.id || '',
+      targetPlayerName: targetPlayer?.name || '',
+      item: normalizedItem,
+      sentAt: Date.now()
+    };
+
+    this.state.sentItems.unshift(dispatchRecord);
+    this.state.sentItems = this.state.sentItems.slice(0, 60);
+
+    try {
+      localStorage.setItem(PLAYER_ITEM_BRIDGE_KEY, JSON.stringify(dispatchRecord));
+    } catch (_) {}
+
+    if (this.onlineBridge?.publish) {
+      this.onlineBridge.publish('gm:item', dispatchRecord);
+    }
+
+    const destLabel = targetPlayer?.name || 'todos os jogadores';
+    this.addLog(`Item "${normalizedItem.name}" enviado para ${destLabel}.`, { toTableFeed: true });
+    renderMasterView(this);
+  },
+
+  addLog(text, options = {}, publishOnline = true) {
+    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const entry = `[${now}] ${text}`;
+    this.state.historyLogs.unshift(entry);
+    this.state.historyLogs = this.state.historyLogs.slice(0, 80);
+
+    if (options.toTableFeed) {
+      this.state.logs.unshift(entry);
+      this.state.logs = this.state.logs.slice(0, 40);
+    }
+    this.save(publishOnline);
+  },
+
+  clearTableLogs() {
+    this.state.logs = [];
+    this.save();
+    renderMasterView(this);
+  },
+
+  addMediaItem(item) {
+    this.state.media.unshift(item);
+    if (!this.state.activeMapId && item.type === 'image') {
+      this.state.activeMapId = item.id;
+    }
+    this.save();
+    this.addLog(`Mídia salva: "${item.title}".`);
+    renderMasterView(this);
+  },
+
+  pullMapToMesa(mediaId) {
+    if (!mediaId) {
+      this.state.activeMapId = '';
+      this.state.mesaMaps = [];
+      this.state.panX = 0;
+      this.state.panY = 0;
+      this.state.mapZoom = 100;
+      this.state.activeInnerTab = '';
+      this.save();
+      this.syncSidebarHighlight();
+      renderMasterView(this);
+      return;
+    }
+
+    const found = (this.state.media || []).find(m => m.id === mediaId);
+    if (!found) return;
+
+    this.state.activeMapId = found.id;
+    this.state.mesaMaps = Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : [];
+    const offset = this.state.mesaMaps.length * 40;
+
+    this.state.mesaMaps.push({
+      uid: `mmap-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      mediaId: found.id,
+      title: found.title,
+      src: found.src,
+      x: offset,
+      y: offset,
+      scale: 100,
+      pinned: false
+    });
+
+    this.state.activeInnerTab = '';
+    this.save();
+    this.syncSidebarHighlight();
+    this.addLog(`Mapa adicionado à Mesa: "${found.title}".`);
+    renderMasterView(this);
+  },
+
+  togglePinLastMap() {
+    const maps = Array.isArray(this.state.mesaMaps) ? this.state.mesaMaps : [];
+    if (!maps.length) return;
+    const target = maps[maps.length - 1];
+    target.pinned = !target.pinned;
+    this.save();
+    renderMasterView(this);
+  },
+
+  removeMesaMap(uid = '') {
+    const currentMaps = Array.isArray(this.state.mesaMaps) ? [...this.state.mesaMaps] : [];
+    if (!currentMaps.length) {
+      this.state.activeMapId = '';
+      this.save();
+      renderMasterView(this);
+      return;
+    }
+
+    const idx = uid
+      ? currentMaps.findIndex(m => m.uid === uid)
+      : currentMaps.length - 1;
+
+    if (idx !== -1) {
+      currentMaps.splice(idx, 1);
+    }
+
+    this.state.mesaMaps = currentMaps;
+    this.state.activeMapId = currentMaps.length ? currentMaps[currentMaps.length - 1].mediaId : '';
+
+    if (!currentMaps.length) {
+      this.state.panX = 0;
+      this.state.panY = 0;
+      this.state.mapZoom = 100;
+    }
+
+    this.save();
+    renderMasterView(this);
+  },
+
+  removeSelectedTokens() {
+    const selectedSet = new Set(this.state.selectedTokenIds || []);
+    if (!selectedSet.size) return;
+
+    this.state.tokens = (this.state.tokens || []).filter(t => !selectedSet.has(t.id));
+    this.state.selectedTokenIds = [];
+    this.save();
+    renderMasterView(this);
+  },
+
+  spawnTokenFromMedia(mediaId, kind = 'ally', color = '') {
+    const item = this.state.media.find(m => m.id === mediaId);
+    if (!item || !item.src) return;
+
+    this.syncPlayerData();
+    const selectedPlayer = this.state.players.find(p => p.id === this.state.selectedPlayerId) || this.state.players[0];
+    const resolvedColor = color
+      || (kind === 'ally' ? (selectedPlayer?.tokenColor || '#4cd964') : '#ff4d41');
+
+    const index = this.state.tokens.length;
+    const tok = {
+      id: `tok-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      ownerId: kind === 'ally' ? (selectedPlayer?.id || 'p1') : 'gm',
+      title: item.title,
+      src: item.src,
+      kind,
+      color: resolvedColor,
+      scale: 100,
+      x: 160 + (index * 28),
+      y: 160 + (index * 18)
+    };
+
+    this.state.tokens.push(tok);
+    this.state.selectedTokenIds = [tok.id];
+    this.state.activeInnerTab = '';
+    this.save();
+    this.syncSidebarHighlight();
+    this.addLog(`Token "${item.title}" colocado na Mesa.`);
+    renderMasterView(this);
+  },
+
+  setSelectedTokensColor(color) {
+    if (!color) return;
+    const selectedIds = new Set(this.state.selectedTokenIds || []);
+    if (!selectedIds.size) return;
+
+    this.state.tokens = (this.state.tokens || []).map(tok => (
+      selectedIds.has(tok.id) ? { ...tok, color } : tok
+    ));
+    this.save();
+    renderMasterView(this);
+  },
+
+  setTab(tab) {
+    if (tab === 'mesa') {
+      this.state.activeInnerTab = '';
+    } else {
+      if (!this.state.openTabs.includes(tab)) {
+        this.state.openTabs.push(tab);
+      }
+      this.state.activeInnerTab = tab;
+    }
+
+    this.save();
+    this.syncSidebarHighlight();
+    renderMasterView(this);
+  },
+
+  closeInnerTab(tab) {
+    this.state.openTabs = this.state.openTabs.filter(t => t !== tab);
+    if (this.state.activeInnerTab === tab) {
+      this.state.activeInnerTab = this.state.openTabs[this.state.openTabs.length - 1] || '';
+    }
+    this.save();
+    this.syncSidebarHighlight();
+    renderMasterView(this);
+  },
+
+  syncSidebarHighlight() {
+    const current = this.state.activeInnerTab || 'mesa';
+    document.querySelectorAll('.gm-nav-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.tab === current);
+    });
+  },
+
+  selectPlayer(id) {
+    this.state.selectedPlayerId = id;
+    this.save();
+    renderMasterView(this);
+  },
+
+  resetSession() {
+    this.seconds = 0;
+    this.state.players.forEach(p => {
+      p.dp = 9;
+      p.ap = 1;
+    });
+    this.addLog('Sessão reiniciada.');
+    renderMasterView(this);
+  }
+};
+
+function formatTime(sec) {
+  const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+  const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${h}:${m}:${s}`;
+}
+
+window.addEventListener('storage', (e) => {
+  if (!e || !e.key) return;
+
+  if (e.key === PLAYER_STORAGE_KEY && e.newValue) {
+    try {
+      MasterCore.applyPlayerSheetSnapshot(JSON.parse(e.newValue));
+      MasterCore.save(false);
+      renderMasterView(MasterCore);
+    } catch (_) {}
+  } else if (e.key === PLAYER_ROLL_BRIDGE_KEY && e.newValue) {
+    try {
+      MasterCore.applyPlayerRoll(JSON.parse(e.newValue));
+    } catch (_) {}
+  } else if (e.key === GM_UI_KEY && e.newValue) {
+    try {
+      MasterCore.applyExternalMesaUpdate(JSON.parse(e.newValue));
+    } catch (_) {}
+  }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  MasterCore.init();
+  MasterCore.initOnline();
+  MasterCore.syncSidebarHighlight();
+  renderMasterView(MasterCore);
+
+  document.querySelectorAll('.gm-nav-btn').forEach(btn => {
+    btn.addEventListener('click', () => MasterCore.setTab(btn.dataset.tab));
+  });
+
+  document.getElementById('btnResetSession')?.addEventListener('click', () => {
+    MasterCore.resetSession();
+  });
+
+  const timerEl = document.getElementById('gmSessionTimer');
+  setInterval(() => {
+    if (MasterCore.running) {
+      MasterCore.seconds += 1;
+      if (timerEl) timerEl.textContent = formatTime(MasterCore.seconds);
+    }
+  }, 1000);
+
+  document.getElementById('btnTimerToggle')?.addEventListener('click', (e) => {
+    MasterCore.running = !MasterCore.running;
+    e.currentTarget.textContent = MasterCore.running ? '❚❚' : '▶';
+  });
+
+  document.getElementById('btnTimerReset')?.addEventListener('click', () => {
+    MasterCore.seconds = 0;
+    if (timerEl) timerEl.textContent = '00:00:00';
+  });
+});

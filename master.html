@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Escudo do Mestre — Assimilação RPG</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;600;700&family=Lora:ital,wght@0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="master.css" />
+</head>
+<body class="gm-body">
+  <header class="gm-topbar">
+    <div class="gm-brand">
+      <div class="gm-emblem">A</div>
+      <div>
+        <span class="gm-title">Escudo do Mestre</span>
+        <small class="gm-sub">Assimilação RPG</small>
+      </div>
+    </div>
+
+    <div class="gm-session-controls">
+      <div class="gm-timer-box">
+        <span id="gmSessionTimer">00:00:00</span>
+        <button type="button" id="btnTimerToggle" class="gm-btn" title="Pausar/Retomar">❚❚</button>
+        <button type="button" id="btnTimerReset" class="gm-btn" title="Zerar cronômetro">■</button>
+      </div>
+      <button type="button" id="btnResetSession" class="gm-btn gm-btn-red">Reiniciar Sessão</button>
+    </div>
+  </header>
+
+  <div class="gm-shell">
+    <aside class="gm-sidebar">
+      <nav class="gm-nav" id="gmNav">
+        <button type="button" class="gm-nav-btn active" data-tab="mesa">Mesa</button>
+        <button type="button" class="gm-nav-btn" data-tab="jogadores">Jogadores</button>
+        <button type="button" class="gm-nav-btn" data-tab="refugios">Refúgios</button>
+        <button type="button" class="gm-nav-btn" data-tab="ameacas">Ameaças</button>
+        <button type="button" class="gm-nav-btn" data-tab="midia">Mídia</button>
+        <button type="button" class="gm-nav-btn" data-tab="anotacoes">Anotações</button>
+        <button type="button" class="gm-nav-btn" data-tab="regras">Regras</button>
+        <button type="button" class="gm-nav-btn" data-tab="historico">Histórico</button>
+      </nav>
+    </aside>
+
+    <main class="gm-center">
+      <section id="gmCenterHost"></section>
+    </main>
+
+    <aside class="gm-right">
+      <div class="gm-panel" id="gmPlayersPanel"></div>
+      <div class="gm-panel" id="gmInspectorPanel"></div>
+      <div class="gm-panel" id="gmLogPanel"></div>
+    </aside>
+  </div>
+
+  <script type="module" src="./js/master-core.js"></script>
+</body>
+</html>

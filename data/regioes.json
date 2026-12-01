@@ -1,0 +1,72 @@
+{
+  "biomes": [
+    "Bosque", "Campina", "Cerrado", "Colinas", "Deserto", "Floresta",
+    "Ilha", "Litoral", "Manguezal", "Mar", "Montanha", "Pântano",
+    "Sertão", "Subterrâneo", "Tundra", "Urbano"
+  ],
+  "levels": {
+    "size": [
+      "Nv 0: Quarteirão",
+      "Nv 1: Largo",
+      "Nv 2: Bairro",
+      "Nv 3: Cidade Pequena",
+      "Nv 4: Zona Urbana",
+      "Nv 5: Cidade Média",
+      "Nv 6: Cidade Grande"
+    ],
+    "danger": [
+      "Nv 0: Despreocupado",
+      "Nv 1: Pouca atenção",
+      "Nv 2: Precavido",
+      "Nv 3: Todo cuidado",
+      "Nv 4: Perigo próximo",
+      "Nv 5: Quase impossível",
+      "Nv 6: Poucos voltaram"
+    ],
+    "habitation": [
+      "Nv 0: Inabitada (0)",
+      "Nv 1: Esvaziada (1)",
+      "Nv 2: Isolada (2–3)",
+      "Nv 3: Esparsa (4–5)",
+      "Nv 4: Dispersa (6–9)",
+      "Nv 5: Concentrada (10–15)",
+      "Nv 6: Inchada (16+)"
+    ],
+    "contamination": [
+      "Nv 0: Inexistente",
+      "Nv 1: Introdutória",
+      "Nv 2: Disseminada",
+      "Nv 3: Propagada",
+      "Nv 4: Epidêmica",
+      "Nv 5: Pandêmica",
+      "Nv 6: Endêmica"
+    ],
+    "travel": [
+      "Nv 0: Labiríntico (-3)",
+      "Nv 1: Traiçoeiro (-2)",
+      "Nv 2: Complexo (-1)",
+      "Nv 3: Moderado (0)",
+      "Nv 4: Descomplicado (+1)",
+      "Nv 5: Acessível (+2)",
+      "Nv 6: Facilitado (+3)"
+    ],
+    "morale": [
+      "Nv 0: Amotinada",
+      "Nv 1: Desabada",
+      "Nv 2: Hesitante",
+      "Nv 3: Resoluta",
+      "Nv 4: Animada",
+      "Nv 5: Empenhada",
+      "Nv 6: Exaltada"
+    ],
+    "belligerence": [
+      "Nv 0: Pacifista",
+      "Nv 1: Mínima",
+      "Nv 2: Razoável",
+      "Nv 3: Moderada",
+      "Nv 4: Agressiva",
+      "Nv 5: Hostil",
+      "Nv 6: Bélica"
+    ]
+  }
+}

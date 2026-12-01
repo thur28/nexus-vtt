@@ -66,6 +66,8 @@ export const AssimilacaoModule = {
   catalogs: { caracteristicas: [], itens: {}, assimilacoes: {} },
   customTraits: [],
   pendingRoll: null,
+  mesaCamera: { zoom: 100, panX: 0, panY: 0 },
+  _syncRemoteMesaFn: null,
 
   async init() {
     try {
@@ -120,6 +122,11 @@ export const AssimilacaoModule = {
     const itemObj = payload?.item || payload;
     if (!itemObj) return;
 
+    const itemId = itemObj.id || '';
+    if (itemId && this.state.items.some(existing => existing.id === itemId)) {
+      return;
+    }
+
     const normalized = typeof itemObj === 'string'
       ? {
           id: `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -130,7 +137,7 @@ export const AssimilacaoModule = {
         }
       : {
           ...itemObj,
-          id: itemObj.id || `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          id: itemId || `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           name: itemObj.name || itemObj.title || 'Item do Mestre',
           desc: itemObj.desc || itemObj.description || 'Enviado pelo Mestre',
           equipped: Boolean(itemObj.equipped),
@@ -148,6 +155,14 @@ export const AssimilacaoModule = {
     const noteEl = document.getElementById('rollNote');
     if (noteEl) {
       noteEl.textContent = `📦 Item recebido do Mestre: ${normalized.name}`;
+    }
+  },
+
+  updateRemoteMesa(gmState) {
+    if (typeof this._syncRemoteMesaFn === 'function') {
+      this._syncRemoteMesaFn(gmState);
+    } else {
+      this.renderActiveSheetPage();
     }
   },
 
@@ -248,8 +263,10 @@ export const AssimilacaoModule = {
     const host = document.getElementById('sheetPaperHost');
     if (!host) return;
     if (this.activePage === 'frente') {
+      this._syncRemoteMesaFn = null;
       this.renderFrontPage(host);
     } else if (this.activePage === 'verso') {
+      this._syncRemoteMesaFn = null;
       this.renderBackPage(host);
     } else {
       this.renderPlayerMesaPage(host);
@@ -766,30 +783,27 @@ export const AssimilacaoModule = {
       }
     };
 
+    const publishMesaChange = () => {
+      this.transport?.scheduleMesaContribution?.() || this.transport?.pushMesaContribution?.();
+    };
+
     const writeGmState = (updater) => {
       const latest = readGmState();
       updater(latest);
       try {
         localStorage.setItem(GM_STATE_KEY, JSON.stringify(latest));
       } catch (_) {}
+      publishMesaChange();
     };
 
     const gmState = readGmState();
-    const mesaMaps = Array.isArray(gmState.mesaMaps) ? gmState.mesaMaps : [];
-    const tokens = Array.isArray(gmState.tokens) ? gmState.tokens : [];
-    const drawings = Array.isArray(gmState.drawings) ? gmState.drawings : [];
-    const secretRooms = Array.isArray(gmState.secretRooms) ? gmState.secretRooms : [];
-    const coverShapes = Array.isArray(gmState.coverShapes) ? gmState.coverShapes : [];
-
-    const myInitialTokens = tokens.filter(t => t.ownerId === playerId);
+    const initialTokens = Array.isArray(gmState.tokens) ? gmState.tokens : [];
+    const myInitialTokens = initialTokens.filter(t => t.ownerId === playerId);
     let activeTokenScale = myInitialTokens[myInitialTokens.length - 1]?.scale || 100;
     let penColor = char.tokenColor || '#4cd964';
     let isDrawingMode = false;
     let isMenuOpen = false;
     let showNewTokenForm = false;
-    let zoom = 100;
-    let panX = 0;
-    let panY = 0;
 
     const darkBtnStyle = 'background:#282017; color:#efe6d5; border:1px solid #6e5534; border-radius:5px; padding:5px 8px; font-size:0.74rem; font-weight:600; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; gap:4px;';
     const miniDarkBtnStyle = 'background:#282017; color:#f5d48e; border:1px solid #6e5534; border-radius:4px; padding:2px 7px; font-size:0.72rem; font-weight:700; cursor:pointer; line-height:1.2;';
@@ -803,68 +817,13 @@ export const AssimilacaoModule = {
         <div
           id="plrCameraLayer"
           style="position:absolute; left:50%; top:50%; width:960px; height:640px; transform:translate(-50%, -50%) scale(1); transform-origin:center center;"
-        >
-          ${mesaMaps.length ? mesaMaps.map((mp, idx) => {
-            const s = (mp.scale || 100) / 100;
-            return `
-              <img
-                src="${mp.src}"
-                alt="${mp.title || 'Mapa'}"
-                draggable="false"
-                style="position:absolute; left:${mp.x || 0}px; top:${mp.y || 0}px; transform:translate(-50%, -50%) scale(${s}); z-index:${idx + 1}; pointer-events:none; user-select:none;"
-              />
-            `;
-          }).join('') : `
-            <div style="position:absolute; inset:0; display:grid; place-items:center; color:#bfb199; font-size:0.9rem;">
-              Aguardando o Mestre colocar um mapa na Mesa...
-            </div>
-          `}
-
-          ${secretRooms.filter(r => r.hidden !== false).map((room, i) => `
-            <div
-              style="position:absolute; left:${room.x ?? (120 + i * 36)}px; top:${room.y ?? (120 + i * 28)}px; width:${room.w ?? 160}px; height:${room.h ?? 110}px; background:#090806; border-radius:4px; z-index:9; pointer-events:none;"
-            ></div>
-          `).join('')}
-
-          ${coverShapes.map(sh => `
-            <div
-              style="position:absolute; left:${sh.x}px; top:${sh.y}px; width:${sh.w}px; height:${sh.h}px; border-radius:${sh.kind === 'circle' ? '50%' : '4px'}; background:${sh.color || '#14110e'}; z-index:10; pointer-events:none;"
-            ></div>
-          `).join('')}
-
-          <svg
-            id="plrDrawingsSvg"
-            style="position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; z-index:8;"
-          >
-            ${drawings.map(d => {
-              const pts = (d.points || []).map(p => `${p.x},${p.y}`).join(' ');
-              return `<polyline data-owner="${d.ownerId || ''}" points="${pts}" fill="none" stroke="${d.color || '#facc15'}" stroke-width="${d.width || 4}" stroke-linecap="round" stroke-linejoin="round" />`;
-            }).join('')}
-          </svg>
-
-          ${tokens.map(tok => {
-            const isMine = tok.ownerId === playerId;
-            const tokScale = (tok.scale || 100) / 100;
-            const glow = tok.color || (tok.kind === 'enemy' ? '#ff4d41' : '#4cd964');
-            return `
-              <div
-                class="plr-mesa-token"
-                data-tid="${tok.id}"
-                data-mine="${isMine ? '1' : '0'}"
-                title="${tok.title || 'Token'}${isMine ? ' (Seu token — arraste para mover)' : ''}"
-                style="position:absolute; left:${tok.x}px; top:${tok.y}px; width:56px; height:56px; transform:scale(${tokScale}); transform-origin:center center; background:transparent; border:none; border-radius:0; overflow:visible; z-index:7; cursor:${isMine ? 'move' : 'default'}; pointer-events:${isMine ? 'auto' : 'none'}; display:grid; place-items:center; filter:drop-shadow(0 0 6px ${glow});"
-              >
-                <img src="${tok.src}" alt="${tok.title || 'Token'}" draggable="false" style="width:100%; height:100%; object-fit:contain; display:block; pointer-events:none;" />
-              </div>
-            `;
-          }).join('')}
-        </div>
+        ></div>
 
         <div
           id="plrMesaHud"
           style="position:absolute; left:12px; bottom:12px; z-index:15; background:rgba(20,17,14,0.85); color:#efe6d5; border:1px solid rgba(212,175,106,0.35); border-radius:6px; padding:4px 8px; font-size:0.72rem; pointer-events:none;"
         >
-          Zoom 100% • Câmera • Arraste o fundo para mover • Scroll para zoom
+          Zoom ${this.mesaCamera.zoom}% • Câmera • Arraste o fundo para mover • Scroll para zoom
         </div>
 
         <button
@@ -937,7 +896,7 @@ export const AssimilacaoModule = {
           </button>
 
           <div style="display:flex; gap:6px; align-items:center; justify-content:space-between; padding-top:2px;">
-            <span style="font-size:0.72rem; color:#d6c7ad; white-space:nowrap;">Zoom: <strong id="plrZoomLabel" style="color:#f5d48e;">100%</strong></span>
+            <span style="font-size:0.72rem; color:#d6c7ad; white-space:nowrap;">Zoom: <strong id="plrZoomLabel" style="color:#f5d48e;">${this.mesaCamera.zoom}%</strong></span>
             <div style="display:flex; gap:4px; flex-shrink:0;">
               <button type="button" id="btnPlrZoomOut" style="${miniDarkBtnStyle}">-</button>
               <button type="button" id="btnPlrZoomReset" style="${miniDarkBtnStyle}">0</button>
@@ -950,7 +909,6 @@ export const AssimilacaoModule = {
 
     const stage = host.querySelector('#plrMesaViewport');
     const camera = host.querySelector('#plrCameraLayer');
-    const svgEl = host.querySelector('#plrDrawingsSvg');
     const hudEl = host.querySelector('#plrMesaHud');
     const zoomLabelEl = host.querySelector('#plrZoomLabel');
     const tokScaleLabelEl = host.querySelector('#plrTokScaleLabel');
@@ -961,20 +919,134 @@ export const AssimilacaoModule = {
     const inpPen = host.querySelector('#inpPlrPenColor');
 
     const syncHud = () => {
-      if (zoomLabelEl) zoomLabelEl.textContent = `${zoom}%`;
+      if (zoomLabelEl) zoomLabelEl.textContent = `${this.mesaCamera.zoom}%`;
       if (tokScaleLabelEl) tokScaleLabelEl.textContent = `${activeTokenScale}%`;
       if (hudEl) {
         const modeText = isDrawingMode ? 'Riscar' : 'Câmera';
-        hudEl.textContent = `Zoom ${zoom}% • ${modeText} • Arraste o fundo para mover • Scroll para zoom`;
+        hudEl.textContent = `Zoom ${this.mesaCamera.zoom}% • ${modeText} • Arraste o fundo para mover • Scroll para zoom`;
       }
     };
 
     const applyTransform = () => {
       if (camera) {
-        camera.style.transform = `translate(calc(-50% + ${panX}px), calc(-50% + ${panY}px)) scale(${zoom / 100})`;
+        camera.style.transform = `translate(calc(-50% + ${this.mesaCamera.panX}px), calc(-50% + ${this.mesaCamera.panY}px)) scale(${this.mesaCamera.zoom / 100})`;
       }
       syncHud();
     };
+
+    const bindTokenDragEvents = () => {
+      camera?.querySelectorAll('.plr-mesa-token[data-mine="1"]').forEach(tokEl => {
+        tokEl.addEventListener('pointerdown', (e) => {
+          if (isDrawingMode || e.button !== 0) return;
+          e.stopPropagation();
+          const tid = tokEl.dataset.tid;
+          const startX = e.clientX;
+          const startY = e.clientY;
+          const scale = this.mesaCamera.zoom / 100;
+          const origX = parseFloat(tokEl.style.left) || 0;
+          const origY = parseFloat(tokEl.style.top) || 0;
+          let nextX = origX;
+          let nextY = origY;
+
+          const onMove = (mv) => {
+            nextX = Math.round(origX + (mv.clientX - startX) / scale);
+            nextY = Math.round(origY + (mv.clientY - startY) / scale);
+            tokEl.style.left = `${nextX}px`;
+            tokEl.style.top = `${nextY}px`;
+          };
+
+          const onUp = () => {
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            writeGmState((st) => {
+              const target = (st.tokens || []).find(t => t.id === tid && t.ownerId === playerId);
+              if (target) {
+                target.x = nextX;
+                target.y = nextY;
+              }
+            });
+          };
+
+          window.addEventListener('pointermove', onMove);
+          window.addEventListener('pointerup', onUp);
+        });
+      });
+    };
+
+    const renderSceneObjects = (snapshot) => {
+      if (!camera) return;
+      const mesaMaps = Array.isArray(snapshot.mesaMaps) ? snapshot.mesaMaps : [];
+      const tokens = Array.isArray(snapshot.tokens) ? snapshot.tokens : [];
+      const drawings = Array.isArray(snapshot.drawings) ? snapshot.drawings : [];
+      const secretRooms = Array.isArray(snapshot.secretRooms) ? snapshot.secretRooms : [];
+      const coverShapes = Array.isArray(snapshot.coverShapes) ? snapshot.coverShapes : [];
+
+      camera.innerHTML = `
+        ${mesaMaps.length ? mesaMaps.map((mp, idx) => {
+          const s = (mp.scale || 100) / 100;
+          return `
+            <img
+              src="${mp.src}"
+              alt="${mp.title || 'Mapa'}"
+              draggable="false"
+              style="position:absolute; left:${mp.x || 0}px; top:${mp.y || 0}px; transform:translate(-50%, -50%) scale(${s}); z-index:${idx + 1}; pointer-events:none; user-select:none;"
+            />
+          `;
+        }).join('') : `
+          <div style="position:absolute; inset:0; display:grid; place-items:center; color:#bfb199; font-size:0.9rem;">
+            Aguardando o Mestre colocar um mapa na Mesa...
+          </div>
+        `}
+
+        ${secretRooms.filter(r => r.hidden !== false).map((room, i) => `
+          <div
+            style="position:absolute; left:${room.x ?? (120 + i * 36)}px; top:${room.y ?? (120 + i * 28)}px; width:${room.w ?? 160}px; height:${room.h ?? 110}px; background:#090806; border-radius:4px; z-index:9; pointer-events:none;"
+          ></div>
+        `).join('')}
+
+        ${coverShapes.map(sh => `
+          <div
+            style="position:absolute; left:${sh.x}px; top:${sh.y}px; width:${sh.w}px; height:${sh.h}px; border-radius:${sh.kind === 'circle' ? '50%' : '4px'}; background:${sh.color || '#14110e'}; z-index:10; pointer-events:none;"
+          ></div>
+        `).join('')}
+
+        <svg
+          id="plrDrawingsSvg"
+          style="position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; z-index:8;"
+        >
+          ${drawings.map(d => {
+            const pts = (d.points || []).map(p => `${p.x},${p.y}`).join(' ');
+            return `<polyline data-owner="${d.ownerId || ''}" points="${pts}" fill="none" stroke="${d.color || '#facc15'}" stroke-width="${d.width || 4}" stroke-linecap="round" stroke-linejoin="round" />`;
+          }).join('')}
+        </svg>
+
+        ${tokens.map(tok => {
+          const isMine = tok.ownerId === playerId;
+          const tokScale = (tok.scale || 100) / 100;
+          const glow = tok.color || (tok.kind === 'enemy' ? '#ff4d41' : '#4cd964');
+          return `
+            <div
+              class="plr-mesa-token"
+              data-tid="${tok.id}"
+              data-mine="${isMine ? '1' : '0'}"
+              title="${tok.title || 'Token'}${isMine ? ' (Seu token — arraste para mover)' : ''}"
+              style="position:absolute; left:${tok.x}px; top:${tok.y}px; width:56px; height:56px; transform:scale(${tokScale}); transform-origin:center center; background:transparent; border:none; border-radius:0; overflow:visible; z-index:7; cursor:${isMine ? 'move' : 'default'}; pointer-events:${isMine ? 'auto' : 'none'}; display:grid; place-items:center; filter:drop-shadow(0 0 6px ${glow});"
+            >
+              <img src="${tok.src}" alt="${tok.title || 'Token'}" draggable="false" style="width:100%; height:100%; object-fit:contain; display:block; pointer-events:none;" />
+            </div>
+          `;
+        }).join('')}
+      `;
+
+      bindTokenDragEvents();
+      applyTransform();
+    };
+
+    this._syncRemoteMesaFn = (nextSnapshot) => {
+      renderSceneObjects(nextSnapshot || readGmState());
+    };
+
+    renderSceneObjects(gmState);
 
     const resizeMyTokens = (deltaOrReset) => {
       let nextScaleValue = activeTokenScale;
@@ -1037,6 +1109,7 @@ export const AssimilacaoModule = {
       e.preventDefault();
       e.stopPropagation();
 
+      const svgEl = camera?.querySelector('#plrDrawingsSvg');
       svgEl?.querySelectorAll(`polyline[data-owner="${playerId}"]`).forEach(el => el.remove());
 
       writeGmState((st) => {
@@ -1045,67 +1118,30 @@ export const AssimilacaoModule = {
     });
 
     const setZoom = (nextZoom) => {
-      zoom = Math.max(40, Math.min(250, nextZoom));
+      this.mesaCamera.zoom = Math.max(40, Math.min(250, nextZoom));
       applyTransform();
     };
 
-    host.querySelector('#btnPlrZoomOut')?.addEventListener('click', () => setZoom(zoom - 15));
-    host.querySelector('#btnPlrZoomIn')?.addEventListener('click', () => setZoom(zoom + 15));
+    host.querySelector('#btnPlrZoomOut')?.addEventListener('click', () => setZoom(this.mesaCamera.zoom - 15));
+    host.querySelector('#btnPlrZoomIn')?.addEventListener('click', () => setZoom(this.mesaCamera.zoom + 15));
     host.querySelector('#btnPlrZoomReset')?.addEventListener('click', () => {
-      zoom = 100;
-      panX = 0;
-      panY = 0;
+      this.mesaCamera.zoom = 100;
+      this.mesaCamera.panX = 0;
+      this.mesaCamera.panY = 0;
       applyTransform();
     });
 
     stage?.addEventListener('wheel', (e) => {
       e.preventDefault();
-      setZoom(zoom + (e.deltaY < 0 ? 10 : -10));
+      setZoom(this.mesaCamera.zoom + (e.deltaY < 0 ? 10 : -10));
     }, { passive: false });
-
-    camera?.querySelectorAll('.plr-mesa-token[data-mine="1"]').forEach(tokEl => {
-      tokEl.addEventListener('pointerdown', (e) => {
-        if (isDrawingMode || e.button !== 0) return;
-        e.stopPropagation();
-        const tid = tokEl.dataset.tid;
-        const startX = e.clientX;
-        const startY = e.clientY;
-        const scale = zoom / 100;
-        const origX = parseFloat(tokEl.style.left) || 0;
-        const origY = parseFloat(tokEl.style.top) || 0;
-        let nextX = origX;
-        let nextY = origY;
-
-        const onMove = (mv) => {
-          nextX = Math.round(origX + (mv.clientX - startX) / scale);
-          nextY = Math.round(origY + (mv.clientY - startY) / scale);
-          tokEl.style.left = `${nextX}px`;
-          tokEl.style.top = `${nextY}px`;
-        };
-
-        const onUp = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          writeGmState((st) => {
-            const target = (st.tokens || []).find(t => t.id === tid && t.ownerId === playerId);
-            if (target) {
-              target.x = nextX;
-              target.y = nextY;
-            }
-          });
-        };
-
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      });
-    });
 
     stage?.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || !camera) return;
 
       if (isDrawingMode || e.shiftKey) {
         const rect = camera.getBoundingClientRect();
-        const scale = zoom / 100;
+        const scale = this.mesaCamera.zoom / 100;
         const toLocal = (cx, cy) => ({
           x: Math.round((cx - rect.left) / scale),
           y: Math.round((cy - rect.top) / scale)
@@ -1121,6 +1157,7 @@ export const AssimilacaoModule = {
           points: [toLocal(e.clientX, e.clientY)]
         };
 
+        const svgEl = camera.querySelector('#plrDrawingsSvg');
         const poly = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
         poly.setAttribute('data-owner', playerId);
         poly.setAttribute('fill', 'none');
@@ -1160,12 +1197,12 @@ export const AssimilacaoModule = {
 
       const startX = e.clientX;
       const startY = e.clientY;
-      const origPanX = panX;
-      const origPanY = panY;
+      const origPanX = this.mesaCamera.panX;
+      const origPanY = this.mesaCamera.panY;
 
       const onPanMove = (mv) => {
-        panX = Math.round(origPanX + (mv.clientX - startX));
-        panY = Math.round(origPanY + (mv.clientY - startY));
+        this.mesaCamera.panX = Math.round(origPanX + (mv.clientX - startX));
+        this.mesaCamera.panY = Math.round(origPanY + (mv.clientY - startY));
         applyTransform();
       };
 

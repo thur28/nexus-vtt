@@ -1,6 +1,3 @@
-// Ponte de tempo real via Firebase Realtime Database (REST + SSE / polling leve)
-// sem exigir bundler ou dependências extras no navegador.
-
 const DEFAULT_DB_URL = 'https://rpg-test-9fb27-default-rtdb.firebaseio.com/';
 
 function normalizeDbUrl(url) {
@@ -15,7 +12,7 @@ export function createFirebaseRoomBridge({
   dbUrl = DEFAULT_DB_URL,
   roomId = 'mesa-01',
   clientId = '',
-  pollIntervalMs = 900
+  pollIntervalMs = 650
 } = {}) {
   const baseUrl = normalizeDbUrl(dbUrl);
   let currentRoomId = String(roomId || 'mesa-01').trim() || 'mesa-01';
@@ -46,19 +43,25 @@ export function createFirebaseRoomBridge({
     return `${baseUrl}/rooms/${encodeSegment(currentRoomId)}${cleanSub}.json`;
   };
 
-  const handleIncomingRecord = (record) => {
-    if (!record || typeof record !== 'object') return;
-    if (clientId && record.senderId && record.senderId === clientId) return;
-    if (record.id && seenEventIds.has(record.id)) return;
-    if (record.ts && record.ts < startedAt - 2000) return;
-
-    if (record.id) {
-      seenEventIds.add(record.id);
-      if (seenEventIds.size > 400) {
-        const first = seenEventIds.values().next().value;
-        seenEventIds.delete(first);
-      }
+  const rememberId = (id) => {
+    if (!id) return;
+    seenEventIds.add(id);
+    if (seenEventIds.size > 600) {
+      const first = seenEventIds.values().next().value;
+      seenEventIds.delete(first);
     }
+  };
+
+  const handleIncomingRecord = (record, pushKey = '') => {
+    if (!record || typeof record !== 'object') return;
+    const eventKey = record.id || pushKey;
+    if (clientId && record.senderId && record.senderId === clientId) return;
+    if (eventKey && seenEventIds.has(eventKey)) return;
+
+    // Ignora apenas eventos muito antigos (mais de 2 min antes de abrir a sala)
+    if (record.ts && record.ts < startedAt - 120000) return;
+
+    rememberId(eventKey);
 
     if (record.type) {
       dispatch(record.type, record.payload);
@@ -67,17 +70,18 @@ export function createFirebaseRoomBridge({
 
   const processEventsMap = (data) => {
     if (!data || typeof data !== 'object') return;
-    const list = Object.values(data)
-      .filter(item => item && typeof item === 'object')
-      .sort((a, b) => (a.ts || 0) - (b.ts || 0));
+    const entries = Object.entries(data)
+      .filter(([, item]) => item && typeof item === 'object')
+      .sort(([, a], [, b]) => (a.ts || 0) - (b.ts || 0));
 
-    list.forEach(handleIncomingRecord);
+    entries.forEach(([key, item]) => handleIncomingRecord(item, key));
   };
 
   const fetchOnce = async () => {
     if (stopped) return;
     try {
-      const res = await fetch(roomPath('events'), { cache: 'no-store' });
+      const url = `${roomPath('events')}?orderBy=%22$key%22&limitToLast=50`;
+      const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) return;
       const json = await res.json();
       processEventsMap(json);
@@ -89,7 +93,7 @@ export function createFirebaseRoomBridge({
     if (stopped) return;
 
     try {
-      const streamUrl = `${roomPath('events')}?orderBy="$key"&limitToLast=40`;
+      const streamUrl = `${roomPath('events')}?orderBy=%22$key%22&limitToLast=50`;
       if (typeof EventSource !== 'undefined') {
         eventSource = new EventSource(streamUrl);
         eventSource.addEventListener('put', (e) => {
@@ -99,7 +103,8 @@ export function createFirebaseRoomBridge({
             if (parsed.path === '/') {
               processEventsMap(parsed.data);
             } else if (typeof parsed.data === 'object') {
-              handleIncomingRecord(parsed.data);
+              const seg = (parsed.path || '').replace(/^\/+/, '');
+              handleIncomingRecord(parsed.data, seg);
             }
           } catch (_) {}
         });
@@ -107,7 +112,7 @@ export function createFirebaseRoomBridge({
           try {
             const parsed = JSON.parse(e.data || '{}');
             if (parsed.data && typeof parsed.data === 'object') {
-              Object.values(parsed.data).forEach(handleIncomingRecord);
+              Object.entries(parsed.data).forEach(([k, v]) => handleIncomingRecord(v, k));
             }
           } catch (_) {}
         });
@@ -132,7 +137,7 @@ export function createFirebaseRoomBridge({
   const publish = async (eventName, payload) => {
     const id = `evt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const ts = Date.now();
-    seenEventIds.add(id);
+    rememberId(id);
 
     const envelope = {
       id,

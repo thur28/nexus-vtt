@@ -47,6 +47,7 @@ export const MasterCore = {
   running: true,
   onlineBridge: null,
   gmClientId: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+  _seenRollKeys: new Set(),
 
   init() {
     try {
@@ -187,6 +188,10 @@ export const MasterCore = {
   applyPlayerRoll(roll) {
     if (!roll || typeof roll !== 'object') return;
     if (roll.roomId && this.state.roomId && roll.roomId !== this.state.roomId) return;
+
+    const key = roll.rollId || `${roll.player || ''}-${roll.testLabel || ''}-${roll.sentAt || ''}`;
+    if (key && this._seenRollKeys.has(key)) return;
+    if (key) this._seenRollKeys.add(key);
 
     const a = roll?.totals?.A ?? 0;
     const b = roll?.totals?.B ?? 0;

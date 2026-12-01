@@ -10,16 +10,59 @@ const ROOM_ID_KEY = 'nexus_assimilacao_room_id';
 
 const FIREBASE_DB_URL = 'https://rpg-test-9fb27-default-rtdb.firebaseio.com/';
 
+function renderFeedEntry(message) {
+  const feed = document.getElementById('rollFeed');
+  if (!feed || !message) return;
+
+  const dedupKey = message.rollId || `${message.player || ''}-${message.testLabel || ''}-${message.sentAt || ''}`;
+  if (dedupKey && feed.querySelector(`[data-roll-key="${CSS.escape(String(dedupKey))}"]`)) {
+    return;
+  }
+
+  const item = document.createElement('li');
+  item.className = 'feed-item';
+  if (dedupKey) item.dataset.rollKey = String(dedupKey);
+
+  const diceMarkup = (message.dice || [])
+    .map(die => `<span class="mini-die ${die.kept ? 'kept' : ''}">d${die.sides}: ${formatSymbolsHTML(die.symbols, true)}</span>`)
+    .join('');
+
+  const totals = message.totals || { A: 0, B: 0, C: 0 };
+
+  item.innerHTML = `
+    <div class="feed-item-head">
+      <strong>${message.player || 'Infectado(a)'}</strong>
+      <span class="muted">${message.timestamp || ''}</span>
+    </div>
+    <div class="muted">${message.testLabel || 'Rolagem'}</div>
+    ${diceMarkup ? `<div class="feed-dice-row">${diceMarkup}</div>` : ''}
+    <div class="feed-totals" style="display:flex; gap:10px; margin-top:4px;">
+      <span class="sym-badge sym-A">${totals.A ?? 0} ${getSymbolIcon('A', true)}</span>
+      <span class="sym-badge sym-B">${totals.B ?? 0} ${getSymbolIcon('B', true)}</span>
+      <span class="sym-badge sym-C">${totals.C ?? 0} ${getSymbolIcon('C', true)}</span>
+    </div>
+  `;
+
+  feed.prepend(item);
+}
+
 const roomSession = {
   roomId: 'mesa-01',
   rollListeners: [],
   itemListeners: [],
   bridge: null,
   syncTimer: null,
+  mesaPushTimer: null,
 
   setBridge(bridge) {
     this.bridge = bridge;
     if (!this.bridge?.on) return;
+
+    this.bridge.on('player:roll', (rollPayload) => {
+      if (!rollPayload) return;
+      if (rollPayload.roomId && rollPayload.roomId !== this.roomId) return;
+      this.rollListeners.forEach(listener => listener(rollPayload));
+    });
 
     this.bridge.on('gm:item', (payload) => {
       this.emitIncomingItem(payload);
@@ -67,6 +110,7 @@ const roomSession = {
     const timestamp = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const entry = {
       ...payload,
+      rollId: payload.rollId || `roll-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       roomId: this.roomId,
       timestamp,
       sentAt: Date.now()
@@ -109,7 +153,14 @@ const roomSession = {
     clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
       this.pushSheetSnapshot(false);
-    }, 180);
+    }, 150);
+  },
+
+  scheduleMesaContribution() {
+    clearTimeout(this.mesaPushTimer);
+    this.mesaPushTimer = setTimeout(() => {
+      this.pushMesaContribution();
+    }, 120);
   },
 
   pushMesaContribution() {
@@ -134,12 +185,13 @@ const roomSession = {
     if (!external || typeof external !== 'object') return;
     if (external.roomId && external.roomId !== this.roomId) return;
 
+    let merged = null;
     try {
       let current = {};
       const raw = localStorage.getItem(GM_SYNC_KEY);
       if (raw) current = JSON.parse(raw) || {};
 
-      const merged = {
+      merged = {
         ...current,
         activeMapId: external.activeMapId ?? current.activeMapId ?? '',
         mesaMaps: Array.isArray(external.mesaMaps) ? external.mesaMaps : (current.mesaMaps || []),
@@ -153,40 +205,14 @@ const roomSession = {
     } catch (_) {}
 
     if (AssimilacaoModule.activePage === 'mesa') {
-      AssimilacaoModule.renderActiveSheetPage();
+      if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
+        AssimilacaoModule.updateRemoteMesa(merged || external);
+      } else {
+        AssimilacaoModule.renderActiveSheetPage();
+      }
     }
   }
 };
-
-function renderFeedEntry(message) {
-  const feed = document.getElementById('rollFeed');
-  if (!feed) return;
-
-  const item = document.createElement('li');
-  item.className = 'feed-item';
-
-  const diceMarkup = (message.dice || [])
-    .map(die => `<span class="mini-die ${die.kept ? 'kept' : ''}">d${die.sides}: ${formatSymbolsHTML(die.symbols, true)}</span>`)
-    .join('');
-
-  const totals = message.totals || { A: 0, B: 0, C: 0 };
-
-  item.innerHTML = `
-    <div class="feed-item-head">
-      <strong>${message.player}</strong>
-      <span class="muted">${message.timestamp || ''}</span>
-    </div>
-    <div class="muted">${message.testLabel}</div>
-    ${diceMarkup ? `<div class="feed-dice-row">${diceMarkup}</div>` : ''}
-    <div class="feed-totals" style="display:flex; gap:10px; margin-top:4px;">
-      <span class="sym-badge sym-A">${totals.A} ${getSymbolIcon('A', true)}</span>
-      <span class="sym-badge sym-B">${totals.B} ${getSymbolIcon('B', true)}</span>
-      <span class="sym-badge sym-C">${totals.C} ${getSymbolIcon('C', true)}</span>
-    </div>
-  `;
-
-  feed.prepend(item);
-}
 
 async function bootstrapApp() {
   await AssimilacaoModule.init();
@@ -206,21 +232,23 @@ async function bootstrapApp() {
   roomSession.onRoll(renderFeedEntry);
 
   roomSession.onItem((itemPayload) => {
-    const targetPlayerId = itemPayload.targetPlayerId;
+    const targetPlayerId = String(itemPayload.targetPlayerId || '').trim();
     const targetPlayerName = String(itemPayload.targetPlayerName || '').trim().toLowerCase();
-    const myId = AssimilacaoModule.state.playerId;
-    const myName = String(AssimilacaoModule.state.name || '').trim().toLowerCase();
+    const myId = String(AssimilacaoModule.state?.playerId || '').trim();
+    const myName = String(AssimilacaoModule.state?.name || '').trim().toLowerCase();
 
-    const matchesId = targetPlayerId && targetPlayerId === myId;
-    const matchesName = targetPlayerName && myName && targetPlayerName === myName;
-    const isBroadcast = !targetPlayerId && !targetPlayerName;
+    const matchesId = Boolean(targetPlayerId && myId && targetPlayerId === myId);
+    const matchesName = Boolean(targetPlayerName && myName && targetPlayerName === myName);
+    const isGenericSlotOrBroadcast =
+      !targetPlayerName ||
+      targetPlayerName === 'infectado(a) 1' ||
+      targetPlayerName === 'todos os jogadores';
 
-    if (matchesId || matchesName || isBroadcast) {
+    if (matchesId || matchesName || isGenericSlotOrBroadcast) {
       AssimilacaoModule.receiveItemFromMaster(itemPayload);
     }
   });
 
-  // Espelha alterações locais do jogador (ficha e mesa) para a sala online
   const origSaveState = AssimilacaoModule.saveState.bind(AssimilacaoModule);
   AssimilacaoModule.saveState = () => {
     origSaveState();
@@ -230,15 +258,30 @@ async function bootstrapApp() {
   window.addEventListener('storage', (e) => {
     if (e.key === GM_SYNC_KEY) {
       if (AssimilacaoModule.activePage === 'mesa') {
-        AssimilacaoModule.renderActiveSheetPage();
+        if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
+          try {
+            AssimilacaoModule.updateRemoteMesa(JSON.parse(e.newValue || '{}'));
+          } catch (_) {
+            AssimilacaoModule.renderActiveSheetPage();
+          }
+        } else {
+          AssimilacaoModule.renderActiveSheetPage();
+        }
       }
-      roomSession.pushMesaContribution();
+      roomSession.scheduleMesaContribution();
     } else if (e.key === PLAYER_STORAGE_KEY && e.newValue) {
       roomSession.scheduleSheetSync();
     } else if (e.key === PLAYER_ITEM_BRIDGE_KEY && e.newValue) {
       try {
         const parsed = JSON.parse(e.newValue);
         roomSession.emitIncomingItem(parsed);
+      } catch (_) {}
+    } else if (e.key === PLAYER_ROLL_BRIDGE_KEY && e.newValue) {
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (!parsed.roomId || parsed.roomId === roomSession.roomId) {
+          roomSession.rollListeners.forEach(fn => fn(parsed));
+        }
       } catch (_) {}
     }
   });

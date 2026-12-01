@@ -53,6 +53,7 @@ const roomSession = {
   bridge: null,
   syncTimer: null,
   mesaPushTimer: null,
+  lastSheetSig: '',
 
   setBridge(bridge) {
     this.bridge = bridge;
@@ -90,6 +91,7 @@ const roomSession = {
       this.bridge.setRoom(this.roomId);
     }
 
+    this.lastSheetSig = '';
     this.pushSheetSnapshot(true);
     this.bridge?.publish?.('room:hello', {
       roomId: this.roomId,
@@ -135,7 +137,7 @@ const roomSession = {
     if (!char) return;
     if (!force && !this.bridge) return;
 
-    this.bridge?.publish?.('player:sheet', {
+    const snapshot = {
       roomId: this.roomId,
       playerId: char.playerId,
       name: char.name,
@@ -144,23 +146,28 @@ const roomSession = {
       determinationLevel: char.determinationLevel,
       determinationPoints: char.determinationPoints,
       assimilationPoints: char.assimilationPoints,
-      tokenColor: char.tokenColor,
-      savedTokens: char.savedTokens
-    });
+      tokenColor: char.tokenColor
+    };
+
+    const sig = JSON.stringify(snapshot);
+    if (!force && sig === this.lastSheetSig) return;
+    this.lastSheetSig = sig;
+
+    this.bridge?.publish?.('player:sheet', snapshot);
   },
 
   scheduleSheetSync() {
     clearTimeout(this.syncTimer);
     this.syncTimer = setTimeout(() => {
       this.pushSheetSnapshot(false);
-    }, 150);
+    }, 350);
   },
 
   scheduleMesaContribution() {
     clearTimeout(this.mesaPushTimer);
     this.mesaPushTimer = setTimeout(() => {
       this.pushMesaContribution();
-    }, 120);
+    }, 350);
   },
 
   pushMesaContribution() {
@@ -256,7 +263,7 @@ async function bootstrapApp() {
   };
 
   window.addEventListener('storage', (e) => {
-    if (e.key === GM_SYNC_KEY) {
+    if (e.key === GM_SYNC_KEY && e.newValue) {
       if (AssimilacaoModule.activePage === 'mesa') {
         if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
           try {
@@ -268,7 +275,6 @@ async function bootstrapApp() {
           AssimilacaoModule.renderActiveSheetPage();
         }
       }
-      roomSession.scheduleMesaContribution();
     } else if (e.key === PLAYER_STORAGE_KEY && e.newValue) {
       roomSession.scheduleSheetSync();
     } else if (e.key === PLAYER_ITEM_BRIDGE_KEY && e.newValue) {

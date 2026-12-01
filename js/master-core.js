@@ -85,7 +85,7 @@ export const MasterCore = {
       }
     } catch (_) {}
     this.syncPlayerData();
-    this.save(true);
+    this.save(false);
   },
 
   initOnline() {
@@ -96,7 +96,6 @@ export const MasterCore = {
       clientId: this.gmClientId
     });
     this.attachOnlineBridge(bridge);
-    this.broadcastMesaSnapshot('mesa:sync');
   },
 
   setRoomId(nextRoomId) {
@@ -109,7 +108,6 @@ export const MasterCore = {
       this.onlineBridge.setRoom(clean);
     }
     this.save(true);
-    this.broadcastMesaSnapshot('mesa:sync');
   },
 
   attachOnlineBridge(bridge) {
@@ -168,12 +166,11 @@ export const MasterCore = {
 
     const dp = Number(char.determinationPoints ?? char.determinationLevel ?? 9);
     const ap = Number(char.assimilationPoints ?? (10 - (Number(char.determinationLevel) || 9)));
-    const portrait = char.avatar || char.portrait || char.image || char.savedTokens?.[0]?.src || '';
     const playerColor = char.tokenColor || char.color || '#4cd964';
 
     let local = this.state.players.find(p => p.id === pid || p.id === 'p1');
     if (!local) {
-      local = { id: pid, name: charName, hp: currentHp, maxHp, dp, ap, portrait, tokenColor: playerColor };
+      local = { id: pid, name: charName, hp: currentHp, maxHp, dp, ap, portrait: '', tokenColor: playerColor };
       this.state.players.unshift(local);
     } else {
       local.id = pid;
@@ -182,7 +179,6 @@ export const MasterCore = {
       local.maxHp = maxHp;
       local.dp = dp;
       local.ap = ap;
-      if (portrait) local.portrait = portrait;
       if (playerColor) local.tokenColor = playerColor;
     }
 
@@ -209,18 +205,18 @@ export const MasterCore = {
       this.state.selectedPlayerId = this.state.players[0]?.id || '';
     }
 
-    this.save();
+    this.save(false);
     if (target?.name) {
-      this.addLog(`Jogador "${target.name}" removido da mesa.`);
+      this.addLog(`Jogador "${target.name}" removido da mesa.`, {}, false);
     }
     renderMasterView(this);
   },
 
   restoreRemovedPlayers() {
     this.state.removedPlayerIds = [];
-    this.save();
+    this.save(false);
     this.syncPlayerData();
-    this.addLog('Lista de jogadores removidos foi limpa.');
+    this.addLog('Lista de jogadores removidos foi limpa.', {}, false);
     renderMasterView(this);
   },
 
@@ -335,11 +331,11 @@ export const MasterCore = {
     }
 
     const destLabel = targetPlayer?.name || 'todos os jogadores';
-    this.addLog(`Item "${normalizedItem.name}" enviado para ${destLabel}.`, { toTableFeed: true });
+    this.addLog(`Item "${normalizedItem.name}" enviado para ${destLabel}.`, { toTableFeed: true }, false);
     renderMasterView(this);
   },
 
-  addLog(text, options = {}, publishOnline = true) {
+  addLog(text, options = {}, publishOnline = false) {
     const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const entry = `[${now}] ${text}`;
     this.state.historyLogs.unshift(entry);
@@ -354,7 +350,7 @@ export const MasterCore = {
 
   clearTableLogs() {
     this.state.logs = [];
-    this.save();
+    this.save(false);
     renderMasterView(this);
   },
 
@@ -363,8 +359,8 @@ export const MasterCore = {
     if (!this.state.activeMapId && item.type === 'image') {
       this.state.activeMapId = item.id;
     }
-    this.save();
-    this.addLog(`Mídia salva: "${item.title}".`);
+    this.save(false);
+    this.addLog(`Mídia salva: "${item.title}".`, {}, false);
     renderMasterView(this);
   },
 
@@ -376,7 +372,7 @@ export const MasterCore = {
       this.state.panY = 0;
       this.state.mapZoom = 100;
       this.state.activeInnerTab = '';
-      this.save();
+      this.save(true);
       this.syncSidebarHighlight();
       renderMasterView(this);
       return;
@@ -401,9 +397,9 @@ export const MasterCore = {
     });
 
     this.state.activeInnerTab = '';
-    this.save();
+    this.save(true);
     this.syncSidebarHighlight();
-    this.addLog(`Mapa adicionado à Mesa: "${found.title}".`);
+    this.addLog(`Mapa adicionado à Mesa: "${found.title}".`, {}, false);
     renderMasterView(this);
   },
 
@@ -412,7 +408,7 @@ export const MasterCore = {
     if (!maps.length) return;
     const target = maps[maps.length - 1];
     target.pinned = !target.pinned;
-    this.save();
+    this.save(true);
     renderMasterView(this);
   },
 
@@ -420,7 +416,7 @@ export const MasterCore = {
     const currentMaps = Array.isArray(this.state.mesaMaps) ? [...this.state.mesaMaps] : [];
     if (!currentMaps.length) {
       this.state.activeMapId = '';
-      this.save();
+      this.save(true);
       renderMasterView(this);
       return;
     }
@@ -442,7 +438,7 @@ export const MasterCore = {
       this.state.mapZoom = 100;
     }
 
-    this.save();
+    this.save(true);
     renderMasterView(this);
   },
 
@@ -452,7 +448,7 @@ export const MasterCore = {
 
     this.state.tokens = (this.state.tokens || []).filter(t => !selectedSet.has(t.id));
     this.state.selectedTokenIds = [];
-    this.save();
+    this.save(true);
     renderMasterView(this);
   },
 
@@ -481,9 +477,9 @@ export const MasterCore = {
     this.state.tokens.push(tok);
     this.state.selectedTokenIds = [tok.id];
     this.state.activeInnerTab = '';
-    this.save();
+    this.save(true);
     this.syncSidebarHighlight();
-    this.addLog(`Token "${item.title}" colocado na Mesa.`);
+    this.addLog(`Token "${item.title}" colocado na Mesa.`, {}, false);
     renderMasterView(this);
   },
 
@@ -495,7 +491,7 @@ export const MasterCore = {
     this.state.tokens = (this.state.tokens || []).map(tok => (
       selectedIds.has(tok.id) ? { ...tok, color } : tok
     ));
-    this.save();
+    this.save(true);
     renderMasterView(this);
   },
 
@@ -509,7 +505,7 @@ export const MasterCore = {
       this.state.activeInnerTab = tab;
     }
 
-    this.save();
+    this.save(false);
     this.syncSidebarHighlight();
     renderMasterView(this);
   },
@@ -519,7 +515,7 @@ export const MasterCore = {
     if (this.state.activeInnerTab === tab) {
       this.state.activeInnerTab = this.state.openTabs[this.state.openTabs.length - 1] || '';
     }
-    this.save();
+    this.save(false);
     this.syncSidebarHighlight();
     renderMasterView(this);
   },
@@ -533,7 +529,7 @@ export const MasterCore = {
 
   selectPlayer(id) {
     this.state.selectedPlayerId = id;
-    this.save();
+    this.save(false);
     renderMasterView(this);
   },
 
@@ -543,7 +539,7 @@ export const MasterCore = {
       p.dp = 9;
       p.ap = 1;
     });
-    this.addLog('Sessão reiniciada.');
+    this.addLog('Sessão reiniciada.', {}, false);
     renderMasterView(this);
   }
 };

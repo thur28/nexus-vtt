@@ -373,6 +373,7 @@ export const MasterCore = {
   sendItemToPlayer(itemData, targetPlayerId = '') {
     const targetId = targetPlayerId || this.state.selectedPlayerId || '';
     const targetPlayer = (this.state.players || []).find(p => p.id === targetId) || null;
+    const dispatchId = `gm-item-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     const normalizedItem = typeof itemData === 'string'
       ? {
@@ -390,7 +391,8 @@ export const MasterCore = {
         };
 
     const dispatchRecord = {
-      id: `gm-item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id: dispatchId,
+      dispatchId,
       roomId: this.state.roomId || 'mesa-01',
       targetPlayerId: targetPlayer?.id || '',
       targetPlayerName: targetPlayer?.name || '',
@@ -398,8 +400,10 @@ export const MasterCore = {
       sentAt: Date.now()
     };
 
-    this.state.sentItems.unshift(dispatchRecord);
-    this.state.sentItems = this.state.sentItems.slice(0, 60);
+    if (!itemData?._skipMasterHistory) {
+      this.state.sentItems.unshift(dispatchRecord);
+      this.state.sentItems = this.state.sentItems.slice(0, 60);
+    }
 
     try {
       localStorage.setItem(PLAYER_ITEM_BRIDGE_KEY, JSON.stringify(dispatchRecord));

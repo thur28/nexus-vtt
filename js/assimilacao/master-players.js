@@ -92,19 +92,28 @@ export async function renderPlayersTab(core, host) {
   const players = core.state.players;
   const targetPlayerId = core.state.selectedPlayerId || players[0]?.id || '';
   const targetPlayer = players.find(p => p.id === targetPlayerId) || players[0] || null;
-  const itemsForTarget = core.state.sentItems.filter(it => it.playerId === targetPlayer?.id);
+
+  const itemsForTarget = core.state.sentItems.filter(it => {
+    const pid = String(it.targetPlayerId || it.playerId || '').trim();
+    const pname = String(it.targetPlayerName || it.playerName || '').trim().toLowerCase();
+    const tid = String(targetPlayer?.id || '').trim();
+    const tname = String(targetPlayer?.name || '').trim().toLowerCase();
+    return (pid && tid && pid === tid) || (pname && tname && pname === tname);
+  });
 
   host.innerHTML = `
     <div class="gm-card" style="margin-bottom:14px;">
       <h2>Jogadores — Envio Organizado de Itens</h2>
       <p class="gm-muted">
-        Escolha o destino, puxe itens de <code>data/itens-data.json</code> ou pacotes iniciais, e use os botões rápidos para enviar Água e Comida.
+        Escolha o destino, puxe itens de <code>data/itens.json</code> ou pacotes iniciais, e use os botões rápidos para enviar Água e Comida.
       </p>
 
       <div class="gm-form-row" style="justify-content:space-between;">
         <div style="display:flex; flex-wrap:wrap; gap:8px; align-items:center; flex:1;">
           <select id="selTargetPlayer" title="Jogador alvo" style="min-width:160px;">
-            ${players.map(p => `<option value="${p.id}" ${targetPlayer && p.id === targetPlayer.id ? 'selected' : ''}>${p.name}</option>`).join('')}
+            ${players.length
+              ? players.map(p => `<option value="${p.id}" ${targetPlayer && p.id === targetPlayer.id ? 'selected' : ''}>${p.name}</option>`).join('')
+              : '<option value="">Nenhum jogador na mesa</option>'}
           </select>
 
           <select id="selCatalogItem" title="Catálogo do sistema" style="flex:1; min-width:210px;">
@@ -180,32 +189,45 @@ export async function renderPlayersTab(core, host) {
       </div>
 
       <div class="gm-grid-2">
-        ${itemsForTarget.length ? itemsForTarget.map((item) => {
-          const globalIdx = core.state.sentItems.findIndex(x => x.id === item.id);
-          const isImage = item.entryKind === 'image' && item.src;
+        ${itemsForTarget.length ? itemsForTarget.map((record) => {
+          const globalIdx = core.state.sentItems.findIndex(x => x.id === record.id);
+          const itemView = record.item || record;
+          const isImage = (itemView.entryKind === 'image' || record.entryKind === 'image') && (itemView.src || record.src);
+          const imgSrc = itemView.src || record.src;
+          const qty = Number(itemView.quantity ?? record.quantity ?? 1);
+          const typeLbl = itemView.type || record.type || 'Equipamento';
+          const slotLbl = itemView.slot || record.slot || 'Mochila';
+          const scarcityLbl = itemView.scarcity ?? record.scarcity ?? 0;
+          const qualityNum = itemView.quality ?? record.quality ?? 3;
+          const notesText = itemView.notes || itemView.desc || record.notes || '';
+          const timeText = record.sentAt
+            ? (typeof record.sentAt === 'number'
+                ? `Enviado às ${new Date(record.sentAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                : record.sentAt)
+            : '';
 
           return `
             <div class="gm-subcard">
               <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
                 <div>
                   <span class="gm-muted" style="font-size:0.72rem; text-transform:uppercase;">
-                    ${isImage ? 'Imagem' : `${item.type} • ${item.slot}`}
+                    ${isImage ? 'Imagem' : `${typeLbl} • ${slotLbl}`}
                   </span>
                   <div style="font-weight:700; font-size:0.92rem;">
-                    ${item.name} ${item.quantity > 1 ? `×${item.quantity}` : ''}
+                    ${itemView.name || 'Item'} ${qty > 1 ? `×${qty}` : ''}
                   </div>
                 </div>
                 <button type="button" class="gm-btn gm-btn-red btn-remove-sent-item" data-gidx="${globalIdx}" title="Remover">×</button>
               </div>
 
-              ${isImage ? `<img src="${item.src}" alt="${item.name}" class="gm-media-thumb" style="margin-top:8px; max-height:150px; object-fit:cover;" />` : `
+              ${isImage ? `<img src="${imgSrc}" alt="${itemView.name || 'Imagem'}" class="gm-media-thumb" style="margin-top:8px; max-height:150px; object-fit:cover;" />` : `
                 <div class="gm-muted" style="margin-top:5px; font-size:0.78rem;">
-                  <strong>Escassez:</strong> ${item.scarcity ?? 0} • <strong>Qualidade:</strong> ${QUALITY_LABELS[item.quality ?? 3] || item.quality} • <strong>Espaços:</strong> ${item.slots ?? 1}
+                  <strong>Escassez:</strong> ${scarcityLbl} • <strong>Qualidade:</strong> ${QUALITY_LABELS[qualityNum] || qualityNum} • <strong>Espaços:</strong> ${itemView.slots ?? record.slots ?? 1}
                 </div>
               `}
 
-              ${item.notes ? `<p style="margin:6px 0 4px; font-size:0.82rem; line-height:1.4;">${item.notes}</p>` : ''}
-              <div class="gm-muted" style="font-size:0.72rem;">${item.sentAt || ''}</div>
+              ${notesText ? `<p style="margin:6px 0 4px; font-size:0.82rem; line-height:1.4;">${notesText}</p>` : ''}
+              <div class="gm-muted" style="font-size:0.72rem;">${timeText}</div>
             </div>
           `;
         }).join('') : '<p class="gm-muted">Nada enviado para este jogador ainda.</p>'}
@@ -235,16 +257,10 @@ export async function renderPlayersTab(core, host) {
 
   const sendDirectItem = (itemData, toAll = false) => {
     if (!players.length) return;
-    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-    const baseId = `item-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
     const recipients = toAll ? players : (targetPlayer ? [targetPlayer] : []);
 
-    recipients.forEach((p, idx) => {
-      core.state.sentItems.unshift({
-        id: `${baseId}-${idx}`,
-        entryKind: 'item',
-        playerId: p.id,
-        playerName: p.name,
+    recipients.forEach((p) => {
+      core.sendItemToPlayer({
         name: itemData.name,
         quantity: Math.max(1, Number(itemData.quantity) || 1),
         type: itemData.type || 'Equipamento',
@@ -252,15 +268,11 @@ export async function renderPlayersTab(core, host) {
         slots: Number(itemData.slots ?? 1),
         scarcity: Math.max(0, Math.min(6, Number(itemData.scarcity) || 0)),
         quality: Math.max(0, Math.min(6, Number(itemData.quality) ?? 3)),
-        notes: itemData.notes || '',
-        sentAt: `Enviado às ${now}`
-      });
+        desc: itemData.notes || 'Enviado pelo Mestre',
+        notes: itemData.notes || ''
+      }, p.id);
     });
 
-    core.save();
-    const label = toAll ? 'todos os jogadores' : (targetPlayer?.name || 'jogador');
-    const qtySuffix = (Number(itemData.quantity) || 1) > 1 ? ` ×${itemData.quantity}` : '';
-    core.addLog(`Item "${itemData.name}${qtySuffix}" enviado para ${label}.`);
     renderPlayersTab(core, host);
   };
 
@@ -275,15 +287,10 @@ export async function renderPlayersTab(core, host) {
   host.querySelector('#btnSendPackage')?.addEventListener('click', () => {
     const pkg = packages[Number(host.querySelector('#selInitialPackage')?.value)];
     if (!pkg || !targetPlayer) return;
-    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 
-    (pkg.items || []).forEach((itemName, idx) => {
+    (pkg.items || []).forEach((itemName) => {
       const matched = catalog.find(c => c.name.toLowerCase() === String(itemName).toLowerCase());
-      core.state.sentItems.unshift({
-        id: `pkg-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
-        entryKind: 'item',
-        playerId: targetPlayer.id,
-        playerName: targetPlayer.name,
+      core.sendItemToPlayer({
         name: itemName,
         quantity: 1,
         type: matched?.category || 'Equipamento',
@@ -291,13 +298,11 @@ export async function renderPlayersTab(core, host) {
         slots: matched?.slots ?? 1,
         scarcity: matched?.scarcity ?? 1,
         quality: 3,
-        notes: matched?.desc || `Parte do ${pkg.name}.`,
-        sentAt: `Enviado (${pkg.name}) às ${now}`
-      });
+        desc: matched?.desc || `Parte do ${pkg.name}.`,
+        notes: matched?.desc || `Parte do ${pkg.name}.`
+      }, targetPlayer.id);
     });
 
-    core.save();
-    core.addLog(`Pacote "${pkg.name}" enviado para ${targetPlayer.name}.`);
     renderPlayersTab(core, host);
   });
 
@@ -348,7 +353,6 @@ export async function renderPlayersTab(core, host) {
 
     const title = (titleEl?.value || '').trim() || file.name;
     const id = `img-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
-    const now = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const recipients = toAll ? players : (targetPlayer ? [targetPlayer] : []);
     const recipientLabel = toAll ? 'Todos os jogadores' : (targetPlayer?.name || 'Jogador');
 
@@ -358,16 +362,18 @@ export async function renderPlayersTab(core, host) {
       if (!src) return;
 
       recipients.forEach((p, idx) => {
-        core.state.sentItems.unshift({
+        core.sendItemToPlayer({
           id: `${id}-p-${idx}`,
           entryKind: 'image',
-          playerId: p.id,
-          playerName: p.name,
           name: title,
           quantity: 1,
+          type: 'Imagem / Pista',
+          slot: 'Reserva',
+          slots: 0,
           src,
-          sentAt: `Enviado às ${now}`
-        });
+          desc: 'Imagem enviada pelo Mestre',
+          notes: 'Imagem enviada pelo Mestre'
+        }, p.id);
       });
 
       registerImageInMedia(core, {
@@ -377,8 +383,7 @@ export async function renderPlayersTab(core, host) {
         recipientLabel
       });
 
-      core.save();
-      core.addLog(`Imagem "${title}" enviada para ${recipientLabel} e salva na Mídia.`);
+      core.save(false);
       renderPlayersTab(core, host);
     };
     reader.readAsDataURL(file);
@@ -392,7 +397,7 @@ export async function renderPlayersTab(core, host) {
       const idx = Number(btn.dataset.gidx);
       if (idx >= 0) {
         core.state.sentItems.splice(idx, 1);
-        core.save();
+        core.save(false);
         renderPlayersTab(core, host);
       }
     });

@@ -20,11 +20,12 @@ const CUSTOM_TRAITS_KEY = 'nexus_custom_traits_v1';
 const GM_STATE_KEY = 'nexus_assimilacao_gm_base_v1';
 
 function getOrCreatePlayerClientId() {
-  let id = sessionStorage.getItem('nexus_player_client_id');
+  let id = localStorage.getItem('nexus_assimilacao_persistent_player_id') || sessionStorage.getItem('nexus_player_client_id');
   if (!id) {
     id = `plr-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    sessionStorage.setItem('nexus_player_client_id', id);
   }
+  localStorage.setItem('nexus_assimilacao_persistent_player_id', id);
+  sessionStorage.setItem('nexus_player_client_id', id);
   return id;
 }
 
@@ -139,7 +140,14 @@ export const AssimilacaoModule = {
           ...itemObj,
           id: itemId || `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
           name: itemObj.name || itemObj.title || 'Item do Mestre',
-          desc: itemObj.desc || itemObj.description || 'Enviado pelo Mestre',
+          type: itemObj.type || 'Equipamento',
+          slot: itemObj.slot || 'Mochila',
+          slots: Number(itemObj.slots ?? 1),
+          scarcity: Number(itemObj.scarcity ?? 1),
+          quality: Number(itemObj.quality ?? 3),
+          quantity: Math.max(1, Number(itemObj.quantity) || 1),
+          desc: itemObj.desc || itemObj.notes || itemObj.description || 'Enviado pelo Mestre',
+          notes: itemObj.notes || itemObj.desc || '',
           equipped: Boolean(itemObj.equipped),
           fromMaster: true
         };
@@ -1284,7 +1292,6 @@ export const AssimilacaoModule = {
     });
   },
 
-  // Filtra Características, Itens Equipados e Mutações aplicáveis ao teste atual
   getApplicableTraits() {
     const primaryInstinct = SYSTEM_DATA.instincts[Number(document.getElementById('rollIns1')?.value || 0)];
     const isInstinctAction = document.getElementById('chkInstinto')?.checked;

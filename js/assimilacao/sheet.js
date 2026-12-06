@@ -29,6 +29,16 @@ function getOrCreatePlayerClientId() {
   return id;
 }
 
+function stripStackSuffix(title = '') {
+  return String(title || '').trim().replace(/\s+\d+\s*x$/i, '').trim();
+}
+
+function formatStackedTitle(title = '', qty = 1) {
+  const base = stripStackSuffix(title) || 'Item do Mestre';
+  const count = Math.max(1, Number(qty) || 1);
+  return `${base} ${count}x`;
+}
+
 function createDefaultState() {
   return {
     playerId: getOrCreatePlayerClientId(),
@@ -128,26 +138,62 @@ export const AssimilacaoModule = {
       return;
     }
 
+    const rawName = typeof itemObj === 'string'
+      ? itemObj
+      : (itemObj.name || itemObj.title || 'Item do Mestre');
+    const baseName = stripStackSuffix(rawName) || 'Item do Mestre';
+    const addQty = typeof itemObj === 'string' ? 1 : Math.max(1, Number(itemObj.quantity) || 1);
+    const isImage = Boolean(itemObj?.src || itemObj?.entryKind === 'image');
+
+    if (!isImage) {
+      const match = this.state.items.find(
+        existing => !existing.src && stripStackSuffix(existing.name).toLowerCase() === baseName.toLowerCase()
+      );
+      if (match) {
+        match.quantity = (Number(match.quantity) || 1) + addQty;
+        match.name = formatStackedTitle(baseName, match.quantity);
+
+        if (/^(água|agua)$/i.test(baseName)) {
+          match.notes = `Água para ${match.quantity} ${match.quantity === 1 ? 'dia' : 'dias'}`;
+          match.desc = match.notes;
+        } else if (/^comida$/i.test(baseName)) {
+          match.notes = `Comida para ${match.quantity} ${match.quantity === 1 ? 'dia' : 'dias'}`;
+          match.desc = match.notes;
+        }
+
+        this.saveState();
+        if (this.activePage === 'verso') {
+          const host = document.getElementById('sheetPaperHost');
+          if (host) this.renderBackPage(host);
+        }
+        const noteEl = document.getElementById('rollNote');
+        if (noteEl) noteEl.textContent = `📦 Recebido: ${match.name}`;
+        return;
+      }
+    }
+
     const normalized = typeof itemObj === 'string'
       ? {
           id: `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          name: itemObj,
+          name: formatStackedTitle(baseName, 1),
+          quantity: 1,
           desc: 'Enviado pelo Mestre',
+          notes: '',
           equipped: false,
           fromMaster: true
         }
       : {
           ...itemObj,
           id: itemId || `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          name: itemObj.name || itemObj.title || 'Item do Mestre',
+          name: isImage ? (rawName || 'Imagem do Mestre') : formatStackedTitle(baseName, addQty),
           type: itemObj.type || 'Equipamento',
           slot: itemObj.slot || 'Mochila',
           slots: Number(itemObj.slots ?? 1),
           scarcity: Number(itemObj.scarcity ?? 1),
           quality: Number(itemObj.quality ?? 3),
-          quantity: Math.max(1, Number(itemObj.quantity) || 1),
+          quantity: addQty,
           desc: itemObj.desc || itemObj.notes || itemObj.description || 'Enviado pelo Mestre',
-          notes: itemObj.notes || itemObj.desc || '',
+          notes: itemObj.notes || '',
           equipped: Boolean(itemObj.equipped),
           fromMaster: true
         };

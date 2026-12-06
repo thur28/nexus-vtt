@@ -110,6 +110,40 @@ export function getEquippedItemModifiers(char, matchesCondition) {
     .filter(Boolean);
 }
 
+function stripStackSuffix(title = '') {
+  return String(title || '').trim().replace(/\s+\d+\s*x$/i, '').trim();
+}
+
+function formatStackedTitle(title = '', qty = 1) {
+  const base = stripStackSuffix(title) || 'Item';
+  const count = Math.max(1, Number(qty) || 1);
+  return `${base} ${count}x`;
+}
+
+function openImageLightbox(title, src) {
+  document.getElementById('gmItemLightbox')?.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'gmItemLightbox';
+  overlay.style.cssText = 'position:fixed; inset:0; z-index:9999; background:rgba(10,8,6,0.88); display:flex; align-items:center; justify-content:center; padding:18px;';
+  overlay.innerHTML = `
+    <div style="background:#1c1712; color:#efe6d5; border:1px solid #8c6e42; border-radius:8px; padding:12px; max-width:92vw; max-height:90vh; display:flex; flex-direction:column; gap:10px; box-shadow:0 16px 40px rgba(0,0,0,0.75);">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+        <strong style="font-size:0.92rem;">${title || 'Imagem recebida'}</strong>
+        <button type="button" id="btnCloseLightbox" style="background:#3a1714; color:#fecaca; border:1px solid #8a332b; border-radius:4px; padding:2px 8px; cursor:pointer; font-weight:700;">×</button>
+      </div>
+      <div style="overflow:auto; display:flex; justify-content:center; align-items:center;">
+        <img src="${src}" alt="${title || 'Imagem'}" style="max-width:100%; max-height:76vh; object-fit:contain; border-radius:4px;" />
+      </div>
+    </div>
+  `;
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay || e.target.id === 'btnCloseLightbox') {
+      overlay.remove();
+    }
+  });
+  document.body.appendChild(overlay);
+}
+
 export function renderInventoryItemsBlock(sheetModule, host) {
   const char = sheetModule.state;
   if (!Array.isArray(char.items)) char.items = [];
@@ -126,18 +160,29 @@ export function renderInventoryItemsBlock(sheetModule, host) {
       <input type="text" id="inpNewItemDesc" placeholder="Ex: 4d10 + 4 sucessos (só item) ou +2d6 em Armas (soma)" style="width:100%; padding:4px 8px; font-size:0.82rem;" />
     </div>
 
-    <div style="display:flex; flex-direction:column; gap:6px; margin-bottom:8px;">
+    <div style="display:flex; flex-direction:column; gap:5px; margin-bottom:8px;">
       ${char.items.map((item, idx) => {
-        const preview = parseItemTextEffect(item.name, item.desc || '');
+        const isImage = Boolean(item.src);
+        const qty = Math.max(1, Number(item.quantity) || 1);
+        const displayName = isImage ? item.name : formatStackedTitle(item.name, qty);
+        const preview = !isImage ? parseItemTextEffect(item.name, item.desc || '') : null;
+        const subText = isImage
+          ? 'Clique para abrir e ler a imagem'
+          : (item.notes || item.desc || '');
+
         return `
-          <div style="background:#fff; border:1px solid ${item.equipped ? 'var(--col-ass)' : 'var(--paper-line)'}; border-radius:6px; padding:6px 8px;">
+          <div style="background:#fff; border:1px solid ${item.equipped ? 'var(--col-ass)' : 'var(--paper-line)'}; border-radius:6px; padding:5px 8px;">
             <div style="display:flex; align-items:center; gap:6px;">
               <input type="checkbox" class="chk-equip-item" data-idx="${idx}" ${item.equipped ? 'checked' : ''} title="Equipar no rolador" />
-              <input type="text" class="edit-item-name" data-idx="${idx}" value="${item.name}" style="flex:1; font-weight:700; border:none; border-bottom:1px solid var(--paper-line);" />
-              ${preview ? `<span style="font-size:0.72rem; background:#f3ead8; padding:1px 6px; border-radius:99px; font-weight:600;">${preview.label}</span>` : ''}
-              <button type="button" class="btn btn-danger btn-sm del-item-btn" data-idx="${idx}">×</button>
+              <input type="text" class="edit-item-name" data-idx="${idx}" value="${displayName}" style="flex:1; font-weight:700; border:none; border-bottom:1px solid var(--paper-line); background:transparent;" />
+              ${preview ? `<span style="font-size:0.72rem; background:#f3ead8; padding:1px 6px; border-radius:99px; font-weight:600; white-space:nowrap;">${preview.label}</span>` : ''}
+              ${isImage ? `<button type="button" class="btn btn-ghost btn-sm btn-view-item-img" data-idx="${idx}" style="padding:1px 7px; font-size:0.72rem;">Abrir</button>` : ''}
+              <button type="button" class="btn btn-danger btn-sm del-item-btn" data-idx="${idx}" style="padding:1px 6px; font-size:0.72rem;">×</button>
             </div>
-            <input type="text" class="edit-item-desc" data-idx="${idx}" value="${item.desc || ''}" placeholder="Descrição ou modificador..." style="width:100%; margin-top:4px; font-size:0.8rem; border:none; color:#444;" />
+            ${subText
+              ? `<div style="margin-top:3px; padding-left:22px; font-size:0.75rem; color:#6c5b43;">${subText}</div>`
+              : `<input type="text" class="edit-item-desc" data-idx="${idx}" value="${item.desc || ''}" placeholder="Descrição ou modificador..." style="width:100%; margin-top:4px; padding-left:22px; font-size:0.78rem; border:none; color:#444; background:transparent;" />`
+            }
           </div>
         `;
       }).join('')}
@@ -147,9 +192,28 @@ export function renderInventoryItemsBlock(sheetModule, host) {
   container.querySelector('#btnAddQuickItem')?.addEventListener('click', () => {
     const nameEl = container.querySelector('#inpNewItemName');
     const descEl = container.querySelector('#inpNewItemDesc');
-    if (!nameEl.value.trim()) return nameEl.focus();
+    const rawName = nameEl.value.trim();
+    if (!rawName) return nameEl.focus();
 
-    char.items.push({ name: nameEl.value.trim(), desc: descEl.value.trim(), equipped: true });
+    const baseName = stripStackSuffix(rawName) || rawName;
+    const existing = char.items.find(
+      it => !it.src && stripStackSuffix(it.name).toLowerCase() === baseName.toLowerCase()
+    );
+
+    if (existing) {
+      existing.quantity = (Number(existing.quantity) || 1) + 1;
+      existing.name = formatStackedTitle(baseName, existing.quantity);
+      if (descEl.value.trim()) existing.desc = descEl.value.trim();
+      existing.equipped = true;
+    } else {
+      char.items.push({
+        name: formatStackedTitle(baseName, 1),
+        quantity: 1,
+        desc: descEl.value.trim(),
+        equipped: true
+      });
+    }
+
     sheetModule.saveState();
     sheetModule.refreshApplicableTraits();
     renderInventoryItemsBlock(sheetModule, host);
@@ -166,7 +230,11 @@ export function renderInventoryItemsBlock(sheetModule, host) {
 
   container.querySelectorAll('.edit-item-name').forEach(inp => {
     inp.addEventListener('input', () => {
-      char.items[Number(inp.dataset.idx)].name = inp.value;
+      const item = char.items[Number(inp.dataset.idx)];
+      if (!item) return;
+      item.name = inp.value;
+      const match = inp.value.match(/\s+(\d+)\s*x$/i);
+      if (match) item.quantity = Math.max(1, Number(match[1]) || 1);
       sheetModule.saveState();
       sheetModule.refreshApplicableTraits();
     });
@@ -177,7 +245,13 @@ export function renderInventoryItemsBlock(sheetModule, host) {
       char.items[Number(inp.dataset.idx)].desc = inp.value;
       sheetModule.saveState();
       sheetModule.refreshApplicableTraits();
-      renderInventoryItemsBlock(sheetModule, host);
+    });
+  });
+
+  container.querySelectorAll('.btn-view-item-img').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const it = char.items[Number(btn.dataset.idx)];
+      if (it?.src) openImageLightbox(it.name, it.src);
     });
   });
 

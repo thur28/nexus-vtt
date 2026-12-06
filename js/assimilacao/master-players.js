@@ -14,7 +14,7 @@ const WATER_QUICK_ITEM = {
   scarcity: 1,
   quality: 3,
   quantity: 1,
-  notes: 'Recurso essencial de hidratação e sobrevivência; a falta semanal em consumo ativa Crise.'
+  notes: 'Água para 1 dia'
 };
 
 const FOOD_QUICK_ITEM = {
@@ -25,7 +25,7 @@ const FOOD_QUICK_ITEM = {
   scarcity: 1,
   quality: 3,
   quantity: 1,
-  notes: 'Recurso essencial de alimentação e sobrevivência; a falta semanal em consumo ativa Crise.'
+  notes: 'Comida para 1 dia'
 };
 
 const QUALITY_LABELS = {
@@ -40,6 +40,28 @@ const QUALITY_LABELS = {
 
 function isWaterOrFood(name = '') {
   return /^(água|agua|comida)$/i.test(String(name).trim());
+}
+
+function stripStackSuffix(title = '') {
+  return String(title || '').trim().replace(/\s+\d+\s*x$/i, '').trim();
+}
+
+function formatStackedTitle(title = '', qty = 1) {
+  const base = stripStackSuffix(title) || 'Item';
+  const count = Math.max(1, Number(qty) || 1);
+  return `${base} ${count}x`;
+}
+
+function formatShortDayNote(name, notes, qty) {
+  const base = stripStackSuffix(name);
+  const days = Math.max(1, Number(qty) || 1);
+  if (/^(água|agua)$/i.test(base)) {
+    return `Água para ${days} ${days === 1 ? 'dia' : 'dias'}`;
+  }
+  if (/^comida$/i.test(base)) {
+    return `Comida para ${days} ${days === 1 ? 'dia' : 'dias'}`;
+  }
+  return String(notes || '').trim();
 }
 
 async function getItemsData() {
@@ -194,12 +216,14 @@ export async function renderPlayersTab(core, host) {
           const itemView = record.item || record;
           const isImage = (itemView.entryKind === 'image' || record.entryKind === 'image') && (itemView.src || record.src);
           const imgSrc = itemView.src || record.src;
-          const qty = Number(itemView.quantity ?? record.quantity ?? 1);
+          const qty = Math.max(1, Number(itemView.quantity ?? record.quantity ?? 1));
+          const baseName = stripStackSuffix(itemView.name || record.name || 'Item');
+          const stackedTitle = isImage ? (itemView.name || record.name || 'Imagem') : formatStackedTitle(baseName, qty);
           const typeLbl = itemView.type || record.type || 'Equipamento';
           const slotLbl = itemView.slot || record.slot || 'Mochila';
           const scarcityLbl = itemView.scarcity ?? record.scarcity ?? 0;
           const qualityNum = itemView.quality ?? record.quality ?? 3;
-          const notesText = itemView.notes || itemView.desc || record.notes || '';
+          const notesText = formatShortDayNote(baseName, itemView.notes || itemView.desc || record.notes || '', qty);
           const timeText = record.sentAt
             ? (typeof record.sentAt === 'number'
                 ? `Enviado às ${new Date(record.sentAt).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
@@ -214,13 +238,13 @@ export async function renderPlayersTab(core, host) {
                     ${isImage ? 'Imagem' : `${typeLbl} • ${slotLbl}`}
                   </span>
                   <div style="font-weight:700; font-size:0.92rem;">
-                    ${itemView.name || 'Item'} ${qty > 1 ? `×${qty}` : ''}
+                    ${stackedTitle}
                   </div>
                 </div>
                 <button type="button" class="gm-btn gm-btn-red btn-remove-sent-item" data-gidx="${globalIdx}" title="Remover">×</button>
               </div>
 
-              ${isImage ? `<img src="${imgSrc}" alt="${itemView.name || 'Imagem'}" class="gm-media-thumb" style="margin-top:8px; max-height:150px; object-fit:cover;" />` : `
+              ${isImage ? `<img src="${imgSrc}" alt="${stackedTitle}" class="gm-media-thumb" style="margin-top:8px; max-height:150px; object-fit:cover;" />` : `
                 <div class="gm-muted" style="margin-top:5px; font-size:0.78rem;">
                   <strong>Escassez:</strong> ${scarcityLbl} • <strong>Qualidade:</strong> ${QUALITY_LABELS[qualityNum] || qualityNum} • <strong>Espaços:</strong> ${itemView.slots ?? record.slots ?? 1}
                 </div>
@@ -258,21 +282,44 @@ export async function renderPlayersTab(core, host) {
   const sendDirectItem = (itemData, toAll = false) => {
     if (!players.length) return;
     const recipients = toAll ? players : (targetPlayer ? [targetPlayer] : []);
+    const baseName = stripStackSuffix(itemData.name) || 'Item';
+    const qty = Math.max(1, Number(itemData.quantity) || 1);
+    const shortNote = formatShortDayNote(baseName, itemData.notes, qty);
 
     recipients.forEach((p) => {
+      const existing = core.state.sentItems.find(rec => {
+        const pid = String(rec.targetPlayerId || rec.playerId || '');
+        const rItem = rec.item || rec;
+        return pid === String(p.id) &&
+          stripStackSuffix(rItem.name).toLowerCase() === baseName.toLowerCase() &&
+          (rItem.entryKind || rec.entryKind) !== 'image';
+      });
+
+      if (existing) {
+        const targetObj = existing.item || existing;
+        const nextQty = (Number(targetObj.quantity) || 1) + qty;
+        targetObj.quantity = nextQty;
+        targetObj.name = formatStackedTitle(baseName, nextQty);
+        targetObj.notes = formatShortDayNote(baseName, shortNote, nextQty);
+        targetObj.desc = targetObj.notes || 'Enviado pelo Mestre';
+        existing.sentAt = Date.now();
+        return;
+      }
+
       core.sendItemToPlayer({
-        name: itemData.name,
-        quantity: Math.max(1, Number(itemData.quantity) || 1),
+        name: formatStackedTitle(baseName, qty),
+        quantity: qty,
         type: itemData.type || 'Equipamento',
         slot: itemData.slot || 'Mochila',
         slots: Number(itemData.slots ?? 1),
         scarcity: Math.max(0, Math.min(6, Number(itemData.scarcity) || 0)),
         quality: Math.max(0, Math.min(6, Number(itemData.quality) ?? 3)),
-        desc: itemData.notes || 'Enviado pelo Mestre',
-        notes: itemData.notes || ''
+        desc: shortNote || 'Enviado pelo Mestre',
+        notes: shortNote
       }, p.id);
     });
 
+    core.save(false);
     renderPlayersTab(core, host);
   };
 
@@ -289,17 +336,19 @@ export async function renderPlayersTab(core, host) {
     if (!pkg || !targetPlayer) return;
 
     (pkg.items || []).forEach((itemName) => {
-      const matched = catalog.find(c => c.name.toLowerCase() === String(itemName).toLowerCase());
+      const baseName = stripStackSuffix(itemName) || itemName;
+      const matched = catalog.find(c => c.name.toLowerCase() === String(baseName).toLowerCase());
+      const shortNote = formatShortDayNote(baseName, matched?.desc || `Parte do ${pkg.name}.`, 1);
       core.sendItemToPlayer({
-        name: itemName,
+        name: formatStackedTitle(baseName, 1),
         quantity: 1,
         type: matched?.category || 'Equipamento',
         slot: (matched?.slots ?? 1) === 0 ? 'Corpo' : 'Mochila',
         slots: matched?.slots ?? 1,
         scarcity: matched?.scarcity ?? 1,
         quality: 3,
-        desc: matched?.desc || `Parte do ${pkg.name}.`,
-        notes: matched?.desc || `Parte do ${pkg.name}.`
+        desc: shortNote,
+        notes: shortNote
       }, targetPlayer.id);
     });
 

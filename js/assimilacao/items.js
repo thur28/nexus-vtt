@@ -13,8 +13,8 @@ export function parseItemTextEffect(name, desc) {
   const when = foundApt ? `skill:${foundApt[0].toUpperCase() + foundApt.slice(1)}` : 'always';
 
   const bundle = {
-    dice: [],           // Ex: [{ sides: 10, count: 4 }]
-    replacePool: false, // true quando não tem '+' na frente (ex: "4d10")
+    dice: [],
+    replacePool: false,
     addA: 0,
     addB: 0,
     addC: 0,
@@ -24,7 +24,6 @@ export function parseItemTextEffect(name, desc) {
   };
   const labels = [];
 
-  // 1. Captura dados específicos com tipo (ex: "4d10" substitui; "+2d6" soma)
   const typedDiceMatches = [...lower.matchAll(/(\+\s*)?(\d+)\s*d\s*(6|10|12)\b/g)];
   typedDiceMatches.forEach(m => {
     const isBonus = Boolean(m[1]);
@@ -37,14 +36,12 @@ export function parseItemTextEffect(name, desc) {
     }
   });
 
-  // 2. Captura dados genéricos sem tipo (ex: "+1 dado", "+2 dados")
   const genericDie = lower.match(/\+\s*(\d+)\s*dados?\b/);
   if (genericDie) {
     bundle.extraDice += Number(genericDie[1]);
     labels.push(`+${genericDie[1]} dado`);
   }
 
-  // 3. Captura Joaninhas / Sucessos (+4 sucessos, +1 joaninha, -1 joaninha)
   const bonusA = lower.match(/\+\s*(\d+)\s*(?:sucessos?|joaninha)/);
   if (bonusA) {
     bundle.addA += Number(bonusA[1]);
@@ -56,14 +53,12 @@ export function parseItemTextEffect(name, desc) {
     labels.push(`-${penaltyA[1]} Joaninha`);
   }
 
-  // 4. Captura Cervos / Adaptações (+1 cervo, +2 adaptações)
   const bonusB = lower.match(/\+\s*(\d+)\s*(?:adapta[çc][ãa]o|adapta[çc][õo]es|cervo)/);
   if (bonusB) {
     bundle.addB += Number(bonusB[1]);
     labels.push(`+${bonusB[1]} Cervo`);
   }
 
-  // 5. Captura Corujas / Pressão (+1 coruja, anula 1 coruja)
   const bonusC = lower.match(/\+\s*(\d+)\s*(?:press[ãa]o|coruja)/);
   if (bonusC) {
     bundle.addC += Number(bonusC[1]);
@@ -75,7 +70,6 @@ export function parseItemTextEffect(name, desc) {
     labels.push(`Anula ${ignoreC[1]} Coruja`);
   }
 
-  // 6. Conversão de Cervo para Joaninha
   if (/cervos?\s*por\s*joaninha/.test(lower)) {
     bundle.bToA = 99;
     labels.push('Cervos → Joaninha');

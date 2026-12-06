@@ -303,6 +303,19 @@ export async function renderPlayersTab(core, host) {
         targetObj.notes = formatShortDayNote(baseName, shortNote, nextQty);
         targetObj.desc = targetObj.notes || 'Enviado pelo Mestre';
         existing.sentAt = Date.now();
+
+        core.sendItemToPlayer({
+          _skipMasterHistory: true,
+          name: formatStackedTitle(baseName, qty),
+          quantity: qty,
+          type: itemData.type || 'Equipamento',
+          slot: itemData.slot || 'Mochila',
+          slots: Number(itemData.slots ?? 1),
+          scarcity: Math.max(0, Math.min(6, Number(itemData.scarcity) || 0)),
+          quality: Math.max(0, Math.min(6, Number(itemData.quality) ?? 3)),
+          desc: shortNote || 'Enviado pelo Mestre',
+          notes: shortNote
+        }, p.id);
         return;
       }
 

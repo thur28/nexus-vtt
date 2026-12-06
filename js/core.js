@@ -363,6 +363,8 @@ async function bootstrapApp() {
   roomSession.onRoll(renderFeedEntry);
 
   roomSession.onItem((itemPayload) => {
+    if (!itemPayload) return;
+
     const targetPlayerId = String(itemPayload.targetPlayerId || '').trim();
     const targetPlayerName = String(itemPayload.targetPlayerName || '').trim().toLowerCase();
     const myId = String(AssimilacaoModule.state?.playerId || '').trim();
@@ -370,9 +372,10 @@ async function bootstrapApp() {
 
     const matchesId = Boolean(targetPlayerId && myId && targetPlayerId === myId);
     const matchesName = Boolean(targetPlayerName && myName && targetPlayerName === myName);
+    const playerHasNoNameYet = !myName || myName === 'infectado(a)' || myName === 'infectado(a) 1';
     const isBroadcast = !targetPlayerId && !targetPlayerName;
 
-    if (matchesId || matchesName || isBroadcast) {
+    if (matchesId || matchesName || isBroadcast || playerHasNoNameYet) {
       AssimilacaoModule.receiveItemFromMaster(itemPayload);
     }
   });

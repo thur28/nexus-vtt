@@ -2,7 +2,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const DEFAULT_SUPABASE_URL = 'https://yoxgtbbnudmotwxowijd.supabase.co';
 const DEFAULT_SUPABASE_KEY = 'sb_publishable_v_GgIhCrQKM_xkwFkKbX9w_M3mqQwjn';
-const MAX_MESA_BYTES = 60000;
+const MAX_MESA_BYTES = 240000;
 
 function sanitizeRoomKey(roomId = 'mesa-01') {
   const clean = String(roomId || 'mesa-01')
@@ -17,7 +17,7 @@ function compactMesaPayload(payload = {}) {
     uid: m.uid,
     mediaId: m.mediaId || '',
     title: m.title || 'Mapa',
-    src: typeof m.src === 'string' && m.src.length <= 24000 ? m.src : '',
+    src: typeof m.src === 'string' && m.src.length <= 180000 ? m.src : '',
     x: Number(m.x) || 0,
     y: Number(m.y) || 0,
     scale: Number(m.scale) || 100,
@@ -29,7 +29,7 @@ function compactMesaPayload(payload = {}) {
     ownerId: t.ownerId || '',
     ownerName: t.ownerName || '',
     title: t.title || 'Token',
-    src: typeof t.src === 'string' && t.src.length <= 16000 ? t.src : '',
+    src: typeof t.src === 'string' && t.src.length <= 120000 ? t.src : '',
     kind: t.kind || 'ally',
     color: t.color || '#4cd964',
     scale: Number(t.scale) || 100,
@@ -80,7 +80,9 @@ function compactMesaPayload(payload = {}) {
     tokens: cleanTokens,
     drawings: cleanDrawings,
     secretRooms: cleanSecretRooms,
-    coverShapes: cleanCoverShapes
+    coverShapes: cleanCoverShapes,
+    kickedPlayerIds: Array.isArray(payload.kickedPlayerIds) ? payload.kickedPlayerIds : [],
+    kickedPlayerNames: Array.isArray(payload.kickedPlayerNames) ? payload.kickedPlayerNames : []
   };
 }
 
@@ -109,25 +111,7 @@ export function createFirebaseRoomBridge({
   let lastMesaSig = '';
   const handlers = new Map();
   const seenIds = new Set();
-
-  const localBc = typeof BroadcastChannel !== 'undefined'
-    ? new BroadcastChannel(`nexus-local-${sanitizeRoomKey(currentRoomId)}`)
-    : null;
-
-  let activeLocalBc = localBc;
-
-  const bindLocalChannel = (targetRoom) => {
-    if (activeLocalBc) {
-      try { activeLocalBc.close(); } catch (_) {}
-      activeLocalBc = null;
-    }
-    if (typeof BroadcastChannel !== 'undefined') {
-      activeLocalBc = new BroadcastChannel(`nexus-local-${sanitizeRoomKey(targetRoom)}`);
-      activeLocalBc.onmessage = (ev) => {
-        handleEnvelope(ev.data);
-      };
-    }
-  };
+  let activeLocalBc = null;
 
   const getHandlers = (eventName) => {
     if (!handlers.has(eventName)) handlers.set(eventName, new Set());
@@ -148,7 +132,7 @@ export function createFirebaseRoomBridge({
     if (!id) return false;
     if (seenIds.has(id)) return false;
     seenIds.add(id);
-    if (seenIds.size > 400) {
+    if (seenIds.size > 500) {
       const first = seenIds.values().next().value;
       seenIds.delete(first);
     }
@@ -162,6 +146,19 @@ export function createFirebaseRoomBridge({
     if (envelope.id && !rememberId(envelope.id)) return;
     if (envelope.type) {
       dispatch(envelope.type, envelope.payload);
+    }
+  };
+
+  const bindLocalChannel = (targetRoom) => {
+    if (activeLocalBc) {
+      try { activeLocalBc.close(); } catch (_) {}
+      activeLocalBc = null;
+    }
+    if (typeof BroadcastChannel !== 'undefined') {
+      activeLocalBc = new BroadcastChannel(`nexus-local-${sanitizeRoomKey(targetRoom)}`);
+      activeLocalBc.onmessage = (ev) => {
+        handleEnvelope(ev.data);
+      };
     }
   };
 
@@ -219,7 +216,7 @@ export function createFirebaseRoomBridge({
       lastMesaSig = sig;
     }
 
-    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
     rememberId(id);
 
     const envelope = {
@@ -231,7 +228,6 @@ export function createFirebaseRoomBridge({
       payload: finalPayload
     };
 
-    // Entrega instantânea entre abas/contextos no mesmo localhost
     try {
       activeLocalBc?.postMessage(envelope);
     } catch (_) {}

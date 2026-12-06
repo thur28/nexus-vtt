@@ -79,6 +79,7 @@ export const AssimilacaoModule = {
   pendingRoll: null,
   mesaCamera: { zoom: 100, panX: 0, panY: 0 },
   _syncRemoteMesaFn: null,
+  _seenDispatches: new Set(),
 
   async init() {
     try {
@@ -130,34 +131,49 @@ export const AssimilacaoModule = {
   },
 
   receiveItemFromMaster(payload) {
-    const itemObj = payload?.item || payload;
-    if (!itemObj) return;
+    if (!payload) return;
 
-    const itemId = itemObj.id || '';
-    if (itemId && this.state.items.some(existing => existing.id === itemId)) {
-      return;
+    this._seenDispatches = this._seenDispatches || new Set();
+    const dispatchKey = String(payload.dispatchId || payload.id || '').trim();
+    if (dispatchKey) {
+      if (this._seenDispatches.has(dispatchKey)) return;
+      this._seenDispatches.add(dispatchKey);
+      if (this._seenDispatches.size > 400) {
+        const first = this._seenDispatches.values().next().value;
+        this._seenDispatches.delete(first);
+      }
     }
+
+    const itemObj = payload.item || payload;
+    if (!itemObj) return;
 
     const rawName = typeof itemObj === 'string'
       ? itemObj
       : (itemObj.name || itemObj.title || 'Item do Mestre');
     const baseName = stripStackSuffix(rawName) || 'Item do Mestre';
-    const addQty = typeof itemObj === 'string' ? 1 : Math.max(1, Number(itemObj.quantity) || 1);
-    const isImage = Boolean(itemObj?.src || itemObj?.entryKind === 'image');
+    const addQty = typeof itemObj === 'string'
+      ? 1
+      : Math.max(1, Number(itemObj.quantity) || 1);
+    const isImage = Boolean(itemObj.src || itemObj.entryKind === 'image');
 
     if (!isImage) {
       const match = this.state.items.find(
         existing => !existing.src && stripStackSuffix(existing.name).toLowerCase() === baseName.toLowerCase()
       );
       if (match) {
-        match.quantity = (Number(match.quantity) || 1) + addQty;
-        match.name = formatStackedTitle(baseName, match.quantity);
+        const currentQty = Math.max(1, Number(match.quantity) || 1);
+        const nextQty = currentQty + addQty;
+        match.quantity = nextQty;
+        match.name = formatStackedTitle(baseName, nextQty);
 
         if (/^(água|agua)$/i.test(baseName)) {
-          match.notes = `Água para ${match.quantity} ${match.quantity === 1 ? 'dia' : 'dias'}`;
+          match.notes = `Água para ${nextQty} ${nextQty === 1 ? 'dia' : 'dias'}`;
           match.desc = match.notes;
         } else if (/^comida$/i.test(baseName)) {
-          match.notes = `Comida para ${match.quantity} ${match.quantity === 1 ? 'dia' : 'dias'}`;
+          match.notes = `Comida para ${nextQty} ${nextQty === 1 ? 'dia' : 'dias'}`;
+          match.desc = match.notes;
+        } else if (itemObj.notes || itemObj.desc) {
+          match.notes = itemObj.notes || itemObj.desc;
           match.desc = match.notes;
         }
 
@@ -184,7 +200,7 @@ export const AssimilacaoModule = {
         }
       : {
           ...itemObj,
-          id: itemId || `item-gm-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          id: `${itemObj.id || 'item'}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 4)}`,
           name: isImage ? (rawName || 'Imagem do Mestre') : formatStackedTitle(baseName, addQty),
           type: itemObj.type || 'Equipamento',
           slot: itemObj.slot || 'Mochila',

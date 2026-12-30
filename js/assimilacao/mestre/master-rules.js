@@ -72,71 +72,68 @@ const RULES_SECTIONS = [
   }
 ];
 
+const CATEGORIES = ['Todas', ...new Set(RULES_SECTIONS.map(s => s.category))];
+const esc = (v = '') => String(v).replace(/[&<"]/g, m => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' }[m]));
+
 export function renderRulesTab(core, host) {
   let activeCategory = 'Todas';
   let searchQuery = '';
 
-  function paint() {
-    const categories = ['Todas', ...new Set(RULES_SECTIONS.map(s => s.category))];
+  const renderCards = () => {
     const q = searchQuery.trim().toLowerCase();
-
     const filtered = RULES_SECTIONS.filter(sec => {
-      const matchCat = activeCategory === 'Todas' || sec.category === activeCategory;
-      if (!matchCat) return false;
+      if (activeCategory !== 'Todas' && sec.category !== activeCategory) return false;
       if (!q) return true;
-      const haystack = `${sec.title} ${sec.category} ${sec.summary} ${sec.points.join(' ')}`.toLowerCase();
-      return haystack.includes(q);
+      return `${sec.title} ${sec.category} ${sec.summary} ${sec.points.join(' ')}`.toLowerCase().includes(q);
     });
 
+    if (!filtered.length) return '<p class="gm-muted">Nenhuma regra encontrada para esse filtro.</p>';
+
+    return filtered.map(sec => `
+      <div class="gm-subcard">
+        <div class="gm-muted" style="font-size:0.74rem;text-transform:uppercase;letter-spacing:0.04em;">${esc(sec.category)}</div>
+        <h3 style="margin:2px 0 6px;font-size:1rem;font-family:'Cinzel',serif;">${esc(sec.title)}</h3>
+        <p class="gm-muted" style="margin:0 0 8px;">${esc(sec.summary)}</p>
+        <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:0.82rem;line-height:1.42;">
+          ${sec.points.map(pt => `<li>${esc(pt)}</li>`).join('')}
+        </ul>
+      </div>
+    `).join('');
+  };
+
+  const paint = () => {
     host.innerHTML = `
       <div class="gm-card">
         <h2>Regras — Consulta Rápida do(a) Assimilador(a)</h2>
         <p class="gm-muted">Resumo prático para mediar testes, Cabo de Guerra, Saúde, Conflitos e Sobrevivência durante a sessão.</p>
-
         <div class="gm-form-row">
-          <input type="text" id="inpRuleSearch" value="${searchQuery}" placeholder="Buscar regra (ex: conflito, saúde, instinto, crise, assimilação)..." style="flex:1; min-width:220px;" />
-          <div style="display:flex; flex-wrap:wrap; gap:6px;">
-            ${categories.map(cat => `
-              <button type="button" class="gm-btn btn-rule-cat ${cat === activeCategory ? 'gm-btn-gold' : ''}" data-cat="${cat}">
-                ${cat}
-              </button>
+          <input type="text" id="inpRuleSearch" value="${esc(searchQuery)}" placeholder="Buscar regra (ex: conflito, saúde, instinto, crise, assimilação)..." style="flex:1;min-width:220px;" />
+          <div id="gmRuleCats" style="display:flex;flex-wrap:wrap;gap:6px;">
+            ${CATEGORIES.map(cat => `
+              <button type="button" class="gm-btn btn-rule-cat ${cat === activeCategory ? 'gm-btn-gold' : ''}" data-cat="${esc(cat)}">${esc(cat)}</button>
             `).join('')}
           </div>
         </div>
-
-        <div class="gm-grid-2">
-          ${filtered.length ? filtered.map(sec => `
-            <div class="gm-subcard">
-              <div class="gm-muted" style="font-size:0.74rem; text-transform:uppercase; letter-spacing:0.04em;">${sec.category}</div>
-              <h3 style="margin:2px 0 6px; font-size:1rem; font-family:'Cinzel', serif;">${sec.title}</h3>
-              <p class="gm-muted" style="margin:0 0 8px;">${sec.summary}</p>
-              <ul style="margin:0; padding-left:18px; display:flex; flex-direction:column; gap:5px; font-size:0.82rem; line-height:1.42;">
-                ${sec.points.map(pt => `<li>${pt}</li>`).join('')}
-              </ul>
-            </div>
-          `).join('') : '<p class="gm-muted">Nenhuma regra encontrada para esse filtro.</p>'}
-        </div>
+        <div class="gm-grid-2" id="gmRulesGrid">${renderCards()}</div>
       </div>
     `;
 
-    const searchEl = host.querySelector('#inpRuleSearch');
-    searchEl?.addEventListener('input', (e) => {
+    const grid = host.querySelector('#gmRulesGrid');
+    const catsEl = host.querySelector('#gmRuleCats');
+
+    host.querySelector('#inpRuleSearch')?.addEventListener('input', (e) => {
       searchQuery = e.target.value;
-      paint();
-      const nextInput = host.querySelector('#inpRuleSearch');
-      if (nextInput) {
-        nextInput.focus();
-        nextInput.setSelectionRange(nextInput.value.length, nextInput.value.length);
-      }
+      if (grid) grid.innerHTML = renderCards();
     });
 
-    host.querySelectorAll('.btn-rule-cat').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeCategory = btn.dataset.cat;
-        paint();
-      });
+    catsEl?.addEventListener('click', (e) => {
+      const btn = e.target.closest('.btn-rule-cat');
+      if (!btn) return;
+      activeCategory = btn.dataset.cat;
+      catsEl.querySelectorAll('.btn-rule-cat').forEach(b => b.classList.toggle('gm-btn-gold', b.dataset.cat === activeCategory));
+      if (grid) grid.innerHTML = renderCards();
     });
-  }
+  };
 
   paint();
 }

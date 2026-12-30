@@ -3,7 +3,7 @@ import { renderRulesTab } from './master-rules.js';
 import { renderNotesTab } from './master-notes.js';
 import { renderPlayersTab } from './master-players.js';
 import { renderThreatsTab } from './master-threats.js';
-import { SYSTEM_DATA, countSymbol } from './rules.js';
+import { SYSTEM_DATA, countSymbol } from '../rules.js';
 
 const TAB_TITLES = {
   mesa: 'Mesa',
@@ -1563,7 +1563,7 @@ export function renderMasterView(core) {
       ${core.state.logs.length ? core.state.logs.map(entry => `
         <li style="background:#fffdf8; border:1px solid #d5c5a8; border-radius:5px; padding:5px 7px;">${entry}</li>
       `).join('') : '<li class="gm-muted" style="font-size:0.76rem;">Nenhuma rolagem ou registro na mesa ainda.</li>'}
-    </ul>
+    </ul>ç
   `;
 
   logPanel.querySelector('#btnClearTableLogs')?.addEventListener('click', () => {

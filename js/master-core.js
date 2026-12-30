@@ -1,4 +1,4 @@
-import { renderMasterView } from './assimilacao/master.js';
+import { renderMasterView } from './assimilacao/mestre/master.js';
 import { createFirebaseRoomBridge } from './firebase-bridge.js';
 
 const GM_UI_KEY = 'nexus_assimilacao_gm_base_v1';
@@ -47,6 +47,13 @@ function isDefaultBlankName(name) {
   return !clean || clean === 'infectado(a)' || clean === 'infectado(a) 1';
 }
 
+function isUserTyping() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 export const MasterCore = {
   state: structuredClone(defaultState),
   seconds: 0,
@@ -54,6 +61,9 @@ export const MasterCore = {
   onlineBridge: null,
   gmClientId: `gm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
   _seenRollKeys: new Set(),
+  _renderTimer: null,
+  _pendingRender: false,
+  _lastExternalMesaSig: '',
 
   init() {
     try {
@@ -109,9 +119,36 @@ export const MasterCore = {
     this.attachOnlineBridge(bridge);
   },
 
+  scheduleRender(force = false) {
+    if (force) {
+      clearTimeout(this._renderTimer);
+      this._renderTimer = null;
+      this._pendingRender = false;
+      renderMasterView(this);
+      return;
+    }
+
+    if (isUserTyping()) {
+      this._pendingRender = true;
+      return;
+    }
+
+    clearTimeout(this._renderTimer);
+    this._renderTimer = setTimeout(() => {
+      this._renderTimer = null;
+      if (isUserTyping()) {
+        this._pendingRender = true;
+        return;
+      }
+      this._pendingRender = false;
+      renderMasterView(this);
+    }, 60);
+  },
+
   setRoomId(nextRoomId) {
     const clean = String(nextRoomId || 'mesa-01').trim() || 'mesa-01';
     this.state.roomId = clean;
+    this._lastExternalMesaSig = '';
     try {
       localStorage.setItem(ROOM_ID_KEY, clean);
     } catch (_) {}
@@ -145,9 +182,10 @@ export const MasterCore = {
         });
         return;
       }
-      this.applyPlayerSheetSnapshot(char);
-      this.save(false);
-      renderMasterView(this);
+      if (this.applyPlayerSheetSnapshot(char)) {
+        this.save(false);
+        this.scheduleRender(false);
+      }
     });
 
     this.onlineBridge.on('player:roll', (roll) => {
@@ -191,14 +229,14 @@ export const MasterCore = {
   },
 
   applyPlayerSheetSnapshot(char) {
-    if (!char || typeof char !== 'object') return;
-    if (char.roomId && this.state.roomId && char.roomId !== this.state.roomId) return;
+    if (!char || typeof char !== 'object') return false;
+    if (char.roomId && this.state.roomId && char.roomId !== this.state.roomId) return false;
 
     const pid = String(char.playerId || '').trim();
     const rawName = String(char.name || char.characterName || '').trim();
 
-    if (!pid || isDefaultBlankName(rawName)) return;
-    if (this.isPlayerBlocked(pid, rawName)) return;
+    if (!pid || isDefaultBlankName(rawName)) return false;
+    if (this.isPlayerBlocked(pid, rawName)) return false;
 
     const inst = Array.isArray(char.instincts) ? char.instincts : [1, 1, 1, 1, 1, 1];
     const potencia = Number(inst[2]) || 1;
@@ -216,10 +254,20 @@ export const MasterCore = {
       p => p.id === pid || p.name.trim().toLowerCase() === rawName.toLowerCase()
     );
 
+    let changed = false;
     if (!local) {
       local = { id: pid, name: rawName, hp: currentHp, maxHp, dp, ap, portrait: '', tokenColor: playerColor };
       this.state.players.unshift(local);
-    } else {
+      changed = true;
+    } else if (
+      local.id !== pid ||
+      local.name !== rawName ||
+      local.hp !== currentHp ||
+      local.maxHp !== maxHp ||
+      local.dp !== dp ||
+      local.ap !== ap ||
+      (playerColor && local.tokenColor !== playerColor)
+    ) {
       local.id = pid;
       local.name = rawName;
       local.hp = currentHp;
@@ -227,11 +275,15 @@ export const MasterCore = {
       local.dp = dp;
       local.ap = ap;
       if (playerColor) local.tokenColor = playerColor;
+      changed = true;
     }
 
     if (!this.state.selectedPlayerId) {
       this.state.selectedPlayerId = local.id;
+      changed = true;
     }
+
+    return changed;
   },
 
   removePlayer(playerId) {
@@ -243,16 +295,10 @@ export const MasterCore = {
 
     this.state.players = (this.state.players || []).filter(p => String(p.id) !== idStr);
 
-    this.state.removedPlayerIds = Array.isArray(this.state.removedPlayerIds)
-      ? this.state.removedPlayerIds
-      : [];
-    if (!this.state.removedPlayerIds.includes(idStr)) {
-      this.state.removedPlayerIds.push(idStr);
-    }
+    this.state.removedPlayerIds = Array.isArray(this.state.removedPlayerIds) ? this.state.removedPlayerIds : [];
+    if (!this.state.removedPlayerIds.includes(idStr)) this.state.removedPlayerIds.push(idStr);
 
-    this.state.removedPlayerNames = Array.isArray(this.state.removedPlayerNames)
-      ? this.state.removedPlayerNames
-      : [];
+    this.state.removedPlayerNames = Array.isArray(this.state.removedPlayerNames) ? this.state.removedPlayerNames : [];
     if (normName && !isDefaultBlankName(normName) && !this.state.removedPlayerNames.includes(normName)) {
       this.state.removedPlayerNames.push(normName);
     }
@@ -274,7 +320,7 @@ export const MasterCore = {
     if (targetName) {
       this.addLog(`Jogador "${targetName}" removido e desconectado da mesa.`, {}, false);
     }
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   restoreRemovedPlayers() {
@@ -283,7 +329,7 @@ export const MasterCore = {
     this.save(true);
     this.syncPlayerData();
     this.addLog('Lista de jogadores removidos foi limpa.', {}, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   applyPlayerRoll(roll) {
@@ -293,7 +339,12 @@ export const MasterCore = {
 
     const key = roll.rollId || `${roll.player || ''}-${roll.testLabel || ''}-${roll.sentAt || ''}`;
     if (key && this._seenRollKeys.has(key)) return;
-    if (key) this._seenRollKeys.add(key);
+    if (key) {
+      this._seenRollKeys.add(key);
+      if (this._seenRollKeys.size > 300) {
+        this._seenRollKeys.delete(this._seenRollKeys.values().next().value);
+      }
+    }
 
     const a = roll?.totals?.A ?? 0;
     const b = roll?.totals?.B ?? 0;
@@ -302,12 +353,21 @@ export const MasterCore = {
     const testLabel = roll.testLabel || 'Teste';
 
     this.addLog(`${player} rolou ${testLabel}: ${a} Suc, ${b} Adap, ${c} Press.`, { toTableFeed: true }, false);
-    renderMasterView(this);
+    this.scheduleRender(false);
   },
 
   applyExternalMesaUpdate(external) {
     if (!external || typeof external !== 'object') return;
     if (external.roomId && this.state.roomId && external.roomId !== this.state.roomId) return;
+
+    const sig = JSON.stringify({
+      activeMapId: external.activeMapId ?? this.state.activeMapId,
+      tokens: external.tokens,
+      drawings: external.drawings,
+      mesaMaps: external.mesaMaps
+    });
+    if (sig === this._lastExternalMesaSig) return;
+    this._lastExternalMesaSig = sig;
 
     if (Array.isArray(external.tokens)) {
       const currentTokens = Array.isArray(this.state.tokens) ? this.state.tokens : [];
@@ -330,19 +390,21 @@ export const MasterCore = {
         src: m.src || currentMaps.find(cm => cm.uid === m.uid || cm.mediaId === m.mediaId)?.src || ''
       }));
     }
+
     try {
       localStorage.setItem(GM_UI_KEY, JSON.stringify(this.state));
     } catch (_) {}
-    renderMasterView(this);
+    this.scheduleRender(false);
   },
 
   syncPlayerData() {
     try {
       const raw = localStorage.getItem(PLAYER_STORAGE_KEY);
-      if (!raw) return;
-      const char = JSON.parse(raw);
-      this.applyPlayerSheetSnapshot(char);
-    } catch (_) {}
+      if (!raw) return false;
+      return this.applyPlayerSheetSnapshot(JSON.parse(raw));
+    } catch (_) {
+      return false;
+    }
   },
 
   save(publishOnline = true) {
@@ -415,7 +477,7 @@ export const MasterCore = {
 
     const destLabel = targetPlayer?.name || 'todos os jogadores';
     this.addLog(`Item "${normalizedItem.name}" enviado para ${destLabel}.`, { toTableFeed: true }, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   addLog(text, options = {}, publishOnline = false) {
@@ -434,7 +496,7 @@ export const MasterCore = {
   clearTableLogs() {
     this.state.logs = [];
     this.save(false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   addMediaItem(item) {
@@ -444,7 +506,7 @@ export const MasterCore = {
     }
     this.save(false);
     this.addLog(`Mídia salva: "${item.title}".`, {}, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   pullMapToMesa(mediaId) {
@@ -457,7 +519,7 @@ export const MasterCore = {
       this.state.activeInnerTab = '';
       this.save(true);
       this.syncSidebarHighlight();
-      renderMasterView(this);
+      this.scheduleRender(true);
       return;
     }
 
@@ -483,7 +545,7 @@ export const MasterCore = {
     this.save(true);
     this.syncSidebarHighlight();
     this.addLog(`Mapa adicionado à Mesa: "${found.title}".`, {}, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   togglePinLastMap() {
@@ -492,7 +554,7 @@ export const MasterCore = {
     const target = maps[maps.length - 1];
     target.pinned = !target.pinned;
     this.save(true);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   removeMesaMap(uid = '') {
@@ -500,17 +562,12 @@ export const MasterCore = {
     if (!currentMaps.length) {
       this.state.activeMapId = '';
       this.save(true);
-      renderMasterView(this);
+      this.scheduleRender(true);
       return;
     }
 
-    const idx = uid
-      ? currentMaps.findIndex(m => m.uid === uid)
-      : currentMaps.length - 1;
-
-    if (idx !== -1) {
-      currentMaps.splice(idx, 1);
-    }
+    const idx = uid ? currentMaps.findIndex(m => m.uid === uid) : currentMaps.length - 1;
+    if (idx !== -1) currentMaps.splice(idx, 1);
 
     this.state.mesaMaps = currentMaps;
     this.state.activeMapId = currentMaps.length ? currentMaps[currentMaps.length - 1].mediaId : '';
@@ -522,7 +579,7 @@ export const MasterCore = {
     }
 
     this.save(true);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   removeSelectedTokens() {
@@ -532,7 +589,7 @@ export const MasterCore = {
     this.state.tokens = (this.state.tokens || []).filter(t => !selectedSet.has(t.id));
     this.state.selectedTokenIds = [];
     this.save(true);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   spawnTokenFromMedia(mediaId, kind = 'ally', color = '') {
@@ -541,8 +598,7 @@ export const MasterCore = {
 
     this.syncPlayerData();
     const selectedPlayer = this.state.players.find(p => p.id === this.state.selectedPlayerId) || this.state.players[0];
-    const resolvedColor = color
-      || (kind === 'ally' ? (selectedPlayer?.tokenColor || '#4cd964') : '#ff4d41');
+    const resolvedColor = color || (kind === 'ally' ? (selectedPlayer?.tokenColor || '#4cd964') : '#ff4d41');
 
     const index = this.state.tokens.length;
     const tok = {
@@ -563,7 +619,7 @@ export const MasterCore = {
     this.save(true);
     this.syncSidebarHighlight();
     this.addLog(`Token "${item.title}" colocado na Mesa.`, {}, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   setSelectedTokensColor(color) {
@@ -575,22 +631,19 @@ export const MasterCore = {
       selectedIds.has(tok.id) ? { ...tok, color } : tok
     ));
     this.save(true);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   setTab(tab) {
     if (tab === 'mesa') {
       this.state.activeInnerTab = '';
     } else {
-      if (!this.state.openTabs.includes(tab)) {
-        this.state.openTabs.push(tab);
-      }
+      if (!this.state.openTabs.includes(tab)) this.state.openTabs.push(tab);
       this.state.activeInnerTab = tab;
     }
-
     this.save(false);
     this.syncSidebarHighlight();
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   closeInnerTab(tab) {
@@ -600,7 +653,7 @@ export const MasterCore = {
     }
     this.save(false);
     this.syncSidebarHighlight();
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   syncSidebarHighlight() {
@@ -613,7 +666,7 @@ export const MasterCore = {
   selectPlayer(id) {
     this.state.selectedPlayerId = id;
     this.save(false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   },
 
   resetSession() {
@@ -623,7 +676,7 @@ export const MasterCore = {
       p.ap = 1;
     });
     this.addLog('Sessão reiniciada.', {}, false);
-    renderMasterView(this);
+    this.scheduleRender(true);
   }
 };
 
@@ -639,9 +692,10 @@ window.addEventListener('storage', (e) => {
 
   if (e.key === PLAYER_STORAGE_KEY && e.newValue) {
     try {
-      MasterCore.applyPlayerSheetSnapshot(JSON.parse(e.newValue));
-      MasterCore.save(false);
-      renderMasterView(MasterCore);
+      if (MasterCore.applyPlayerSheetSnapshot(JSON.parse(e.newValue))) {
+        MasterCore.save(false);
+        MasterCore.scheduleRender(false);
+      }
     } catch (_) {}
   } else if (e.key === PLAYER_ROLL_BRIDGE_KEY && e.newValue) {
     try {
@@ -654,11 +708,17 @@ window.addEventListener('storage', (e) => {
   }
 });
 
+document.addEventListener('focusout', () => {
+  if (MasterCore._pendingRender && !isUserTyping()) {
+    MasterCore.scheduleRender(false);
+  }
+});
+
 document.addEventListener('DOMContentLoaded', () => {
   MasterCore.init();
   MasterCore.initOnline();
   MasterCore.syncSidebarHighlight();
-  renderMasterView(MasterCore);
+  MasterCore.scheduleRender(true);
 
   document.querySelectorAll('.gm-nav-btn').forEach(btn => {
     btn.addEventListener('click', () => MasterCore.setTab(btn.dataset.tab));

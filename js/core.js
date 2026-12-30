@@ -12,6 +12,8 @@ const STABLE_PLAYER_ID_KEY = 'nexus_assimilacao_persistent_player_id';
 const SUPABASE_URL = 'https://yoxgtbbnudmotwxowijd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_v_GgIhCrQKM_xkwFkKbX9w_M3mqQwjn';
 
+const esc = (v = '') => String(v).replace(/[&<"]/g, m => ({ '&': '&amp;', '<': '&lt;', '"': '&quot;' }[m]));
+
 function getStablePlayerId() {
   try {
     let id = localStorage.getItem(STABLE_PLAYER_ID_KEY);
@@ -51,10 +53,10 @@ function renderFeedEntry(message) {
 
   item.innerHTML = `
     <div class="feed-item-head">
-      <strong>${message.player || 'Infectado(a)'}</strong>
-      <span class="muted">${message.timestamp || ''}</span>
+      <strong>${esc(message.player || 'Infectado(a)')}</strong>
+      <span class="muted">${esc(message.timestamp || '')}</span>
     </div>
-    <div class="muted">${message.testLabel || 'Rolagem'}</div>
+    <div class="muted">${esc(message.testLabel || 'Rolagem')}</div>
     ${diceMarkup ? `<div class="feed-dice-row">${diceMarkup}</div>` : ''}
     <div class="feed-totals" style="display:flex; gap:10px; margin-top:4px;">
       <span class="sym-badge sym-A">${totals.A ?? 0} ${getSymbolIcon('A', true)}</span>
@@ -69,36 +71,33 @@ function renderFeedEntry(message) {
 const roomSession = {
   roomId: 'mesa-01',
   kickedFromRoom: false,
-  rollListeners: [],
-  itemListeners: [],
+  rollListeners: new Set(),
+  itemListeners: new Set(),
   bridge: null,
   syncTimer: null,
   mesaPushTimer: null,
+  mesaUiTimer: null,
+  pendingMesaState: null,
   lastSheetSig: '',
+  lastMesaStateSig: '',
 
   matchesCurrentPlayer(targetId, targetName) {
     const myId = String(AssimilacaoModule.state?.playerId || '').trim();
     const myName = String(AssimilacaoModule.state?.name || '').trim().toLowerCase();
     const tid = String(targetId || '').trim();
     const tname = String(targetName || '').trim().toLowerCase();
-
-    if (tid && myId && tid === myId) return true;
-    if (tname && myName && tname === myName) return true;
-    return false;
+    return Boolean((tid && myId && tid === myId) || (tname && myName && tname === myName));
   },
 
   revokeRoomAccess(reason = 'Você foi removido desta mesa pelo Mestre.') {
     this.kickedFromRoom = true;
     clearTimeout(this.syncTimer);
     clearTimeout(this.mesaPushTimer);
+    clearTimeout(this.mesaUiTimer);
+    this.pendingMesaState = null;
 
-    try {
-      localStorage.removeItem(GM_SYNC_KEY);
-    } catch (_) {}
-
-    if (this.bridge?.destroy) {
-      this.bridge.destroy();
-    }
+    try { localStorage.removeItem(GM_SYNC_KEY); } catch (_) {}
+    this.bridge?.destroy?.();
 
     const statusEl = document.getElementById('roomStatusText');
     if (statusEl) {
@@ -107,21 +106,37 @@ const roomSession = {
     }
 
     const noteEl = document.getElementById('rollNote');
-    if (noteEl) {
-      noteEl.textContent = `⛔ ${reason}`;
-    }
+    if (noteEl) noteEl.textContent = `⛔ ${reason}`;
 
     if (AssimilacaoModule.activePage === 'mesa') {
       const host = document.getElementById('sheetPaperHost');
       if (host) {
         host.innerHTML = `
           <div style="padding:32px 16px; text-align:center; color:#8c2318; font-weight:700;">
-            ⛔ ${reason}<br/>
+            ⛔ ${esc(reason)}<br/>
             <span class="muted" style="font-weight:400; font-size:0.85rem;">Você não tem mais acesso ao mapa, tokens ou rolagens desta sala.</span>
           </div>
         `;
       }
     }
+  },
+
+  scheduleMesaUiUpdate(mesaData) {
+    if (this.kickedFromRoom || AssimilacaoModule.activePage !== 'mesa') return;
+    this.pendingMesaState = mesaData;
+    clearTimeout(this.mesaUiTimer);
+    this.mesaUiTimer = setTimeout(() => {
+      const next = this.pendingMesaState;
+      this.pendingMesaState = null;
+      this.mesaUiTimer = null;
+      if (!next || this.kickedFromRoom || AssimilacaoModule.activePage !== 'mesa') return;
+
+      if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
+        AssimilacaoModule.updateRemoteMesa(next);
+      } else {
+        AssimilacaoModule.renderActiveSheetPage();
+      }
+    }, 50);
   },
 
   setBridge(bridge) {
@@ -168,19 +183,13 @@ const roomSession = {
       statusEl.style.color = '';
     }
 
-    try {
-      localStorage.setItem(ROOM_ID_KEY, this.roomId);
-    } catch (_) {}
-
-    if (this.bridge?.setRoom) {
-      this.bridge.setRoom(this.roomId);
-    }
+    try { localStorage.setItem(ROOM_ID_KEY, this.roomId); } catch (_) {}
+    this.bridge?.setRoom?.(this.roomId);
 
     this.lastSheetSig = '';
+    this.lastMesaStateSig = '';
     const charName = AssimilacaoModule.state?.name || '';
-    if (hasValidCharacterName(charName)) {
-      this.pushSheetSnapshot(true);
-    }
+    if (hasValidCharacterName(charName)) this.pushSheetSnapshot(true);
 
     this.bridge?.publish?.('room:hello', {
       roomId: this.roomId,
@@ -190,11 +199,11 @@ const roomSession = {
   },
 
   onRoll(callback) {
-    this.rollListeners.push(callback);
+    if (typeof callback === 'function') this.rollListeners.add(callback);
   },
 
   onItem(callback) {
-    this.itemListeners.push(callback);
+    if (typeof callback === 'function') this.itemListeners.add(callback);
   },
 
   async sendRoll(payload) {
@@ -250,17 +259,13 @@ const roomSession = {
   scheduleSheetSync() {
     if (this.kickedFromRoom) return;
     clearTimeout(this.syncTimer);
-    this.syncTimer = setTimeout(() => {
-      this.pushSheetSnapshot(false);
-    }, 450);
+    this.syncTimer = setTimeout(() => this.pushSheetSnapshot(false), 450);
   },
 
   scheduleMesaContribution() {
     if (this.kickedFromRoom) return;
     clearTimeout(this.mesaPushTimer);
-    this.mesaPushTimer = setTimeout(() => {
-      this.pushMesaContribution();
-    }, 250);
+    this.mesaPushTimer = setTimeout(() => this.pushMesaContribution(), 250);
   },
 
   pushMesaContribution() {
@@ -329,16 +334,13 @@ const roomSession = {
         coverShapes: Array.isArray(external.coverShapes) ? external.coverShapes : (current.coverShapes || [])
       };
 
-      localStorage.setItem(GM_SYNC_KEY, JSON.stringify(merged));
+      const sig = JSON.stringify(merged);
+      if (sig === this.lastMesaStateSig) return;
+      this.lastMesaStateSig = sig;
+      localStorage.setItem(GM_SYNC_KEY, sig);
     } catch (_) {}
 
-    if (AssimilacaoModule.activePage === 'mesa') {
-      if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
-        AssimilacaoModule.updateRemoteMesa(merged || external);
-      } else {
-        AssimilacaoModule.renderActiveSheetPage();
-      }
-    }
+    this.scheduleMesaUiUpdate(merged || external);
   }
 };
 
@@ -388,24 +390,17 @@ async function bootstrapApp() {
 
   window.addEventListener('storage', (e) => {
     if (e.key === GM_SYNC_KEY && e.newValue && !roomSession.kickedFromRoom) {
-      if (AssimilacaoModule.activePage === 'mesa') {
-        if (typeof AssimilacaoModule.updateRemoteMesa === 'function') {
-          try {
-            AssimilacaoModule.updateRemoteMesa(JSON.parse(e.newValue || '{}'));
-          } catch (_) {
-            AssimilacaoModule.renderActiveSheetPage();
-          }
-        } else {
-          AssimilacaoModule.renderActiveSheetPage();
-        }
+      if (e.newValue === roomSession.lastMesaStateSig) return;
+      roomSession.lastMesaStateSig = e.newValue;
+      try {
+        roomSession.scheduleMesaUiUpdate(JSON.parse(e.newValue || '{}'));
+      } catch (_) {
+        roomSession.scheduleMesaUiUpdate({});
       }
     } else if (e.key === PLAYER_STORAGE_KEY && e.newValue) {
       roomSession.scheduleSheetSync();
     } else if (e.key === PLAYER_ITEM_BRIDGE_KEY && e.newValue) {
-      try {
-        const parsed = JSON.parse(e.newValue);
-        roomSession.emitIncomingItem(parsed);
-      } catch (_) {}
+      try { roomSession.emitIncomingItem(JSON.parse(e.newValue)); } catch (_) {}
     } else if (e.key === PLAYER_ROLL_BRIDGE_KEY && e.newValue && !roomSession.kickedFromRoom) {
       try {
         const parsed = JSON.parse(e.newValue);
